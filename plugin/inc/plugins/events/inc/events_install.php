@@ -28,6 +28,17 @@ function events_plugin_tables()
         'event_plugin_feed_tokens',
         'event_plugin_attendance',
         'event_plugin_attendance_costumes',
+        'event_plugin_connect_peers',
+        'event_plugin_connect_blocks',
+        'event_plugin_connect_nonces',
+        'event_plugin_connect_regions_out',
+        'event_plugin_connect_regions_in',
+        'event_plugin_connect_links',
+        'event_plugin_connect_outbox',
+        'event_plugin_connect_received',
+        'event_plugin_connect_mirrors',
+        'event_plugin_connect_members',
+        'event_plugin_connect_mirror_members',
         'event_plugin_schema_upgrades'
     );
 }

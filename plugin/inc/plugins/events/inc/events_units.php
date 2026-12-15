@@ -130,12 +130,24 @@ function events_unit_regions()
 /**
  * What an event run by another unit needs to say so.
  *
+ * An event another board publishes here through Garrison Connect is run by that board's
+ * garrison, whatever region it is shown in. Out of territory its real signup sheet is the
+ * event on their board, the same as for a region another unit runs; with full signups,
+ * signing up here signs a member up there, and there is no other sheet to point at.
+ *
  * @param array $event Event row
- * @return array|null array('unit' => string, 'logo_url' => string, 'signup_url' => string),
- *         either URL '' when there is none; null for the garrison's own events
+ * @return array|null array('unit' => string, 'logo_url' => string, 'signup_url' => string,
+ *         'mode' => 'oot' or 'full'), either URL '' when there is none; null for the
+ *         garrison's own events
  */
 function events_event_unit(array $event)
 {
+    if(!empty($event['connect_mirror_id']))
+    {
+        require_once MYBB_ROOT . "inc/plugins/events/inc/events_connect.php";
+        return events_connect_mirror_unit($event);
+    }
+
     $unit = events_region_unit(isset($event['region']) ? $event['region'] : '');
     if($unit === null)
     {
@@ -147,6 +159,7 @@ function events_event_unit(array $event)
         'logo_url'   => events_unit_logo_url($unit['logo']),
         // Read defensively: a board that has not run the upgrade adding it has no column.
         'signup_url' => isset($event['external_signup_url']) ? trim((string)$event['external_signup_url']) : '',
+        'mode'       => 'oot',
     );
 }
 
@@ -203,8 +216,15 @@ function events_unit_notice_html(array $event, $id)
     }
 
     $html = '<p class="events_notice events_unit_notice" id="' . htmlspecialchars_uni($id) . '">'
-        . 'This event is run by <strong class="events_unit_name">' . htmlspecialchars_uni($unit['unit']) . '</strong>.'
-        . ' Signing up here doesn\'t sign you up with them';
+        . 'This event is run by <strong class="events_unit_name">' . htmlspecialchars_uni($unit['unit']) . '</strong>.';
+
+    // Signing up here is signing up with them.
+    if($unit['mode'] === 'full')
+    {
+        return $html . '</p>';
+    }
+
+    $html .= ' Signing up here doesn\'t sign you up with them';
 
     if($unit['signup_url'] !== '')
     {
@@ -347,10 +367,292 @@ function events_unit_svg_error($contents)
 }
 
 /**
- * Check and keep an uploaded logo.
+ * Another board's SVG logo with everything that could run script or reach out taken out,
+ * or '' when there is nothing safe left to keep.
  *
- * Each upload gets a name of its own rather than one per region, so a browser holding the
- * old logo in its cache never shows it in place of the new one.
+ * An upload is refused over the same things (events_unit_svg_error()), so the admin
+ * uploading it hears why. A logo fetched from another board has nobody here to tell, and
+ * refusing it would leave that garrison with no logo over an exporter's leftovers, so it
+ * is rebuilt from an allowlist instead and stays a vector: elements that draw, attributes
+ * that are not event handlers, and references only to fragments of the same file or to
+ * embedded raster images. What comes out still has to pass events_unit_svg_error().
+ *
+ * @param string $contents
+ * @return string
+ */
+function events_unit_svg_sanitise($contents)
+{
+    $contents = (string)$contents;
+
+    // A DOCTYPE is the only way to declare an entity, and nothing a logo needs.
+    if(!class_exists('DOMDocument') || preg_match('#<!DOCTYPE|<!ENTITY#i', $contents))
+    {
+        return '';
+    }
+
+    $doc = new DOMDocument();
+    $previous = libxml_use_internal_errors(true);
+    $loaded = $doc->loadXML($contents, LIBXML_NONET);
+    libxml_clear_errors();
+    libxml_use_internal_errors($previous);
+
+    $root = $loaded ? $doc->documentElement : null;
+    if(!$root || $root->namespaceURI !== 'http://www.w3.org/2000/svg' || $root->localName !== 'svg')
+    {
+        return '';
+    }
+
+    events_unit_svg_clean_element($root);
+
+    // The root alone: a stylesheet processing instruction sits outside it.
+    $clean = $doc->saveXML($root);
+
+    return is_string($clean) && $clean !== '' && events_unit_svg_error($clean) === '' ? $clean : '';
+}
+
+/**
+ * Strip one element of an SVG down to what events_unit_svg_sanitise() keeps, and its
+ * children with it.
+ *
+ * @param DOMElement $element
+ */
+function events_unit_svg_clean_element(DOMElement $element)
+{
+    $svg = 'http://www.w3.org/2000/svg';
+    $xlink = 'http://www.w3.org/1999/xlink';
+    $xml = 'http://www.w3.org/XML/1998/namespace';
+
+    $attributes = array();
+    for($i = 0; $i < $element->attributes->length; $i++)
+    {
+        $attributes[] = $element->attributes->item($i);
+    }
+
+    foreach($attributes as $attribute)
+    {
+        $namespace = $attribute->namespaceURI;
+        $name = strtolower($attribute->localName);
+        $value = trim($attribute->value);
+
+        if($namespace === $xlink || ($namespace === null && $name === 'href'))
+        {
+            $keep = $name === 'href' && (($value !== '' && $value[0] === '#')
+                || ($element->localName === 'image' && preg_match('#^data:image/(?:png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=\s]*$#i', $value)));
+        }
+        elseif($namespace === $xml)
+        {
+            $keep = $name === 'space' || $name === 'lang';
+        }
+        elseif($namespace !== null || strpos($name, 'on') === 0)
+        {
+            $keep = false;
+        }
+        else
+        {
+            $clean = events_unit_svg_css($attribute->value);
+            if($clean !== $attribute->value && $clean !== '')
+            {
+                $element->setAttribute($attribute->name, $clean);
+            }
+            $keep = $clean !== '';
+        }
+
+        if(!$keep)
+        {
+            $element->removeAttributeNode($attribute);
+        }
+    }
+
+    if($element->localName === 'style')
+    {
+        $css = events_unit_svg_css($element->textContent);
+        while($element->firstChild)
+        {
+            $element->removeChild($element->firstChild);
+        }
+        $element->appendChild($element->ownerDocument->createTextNode($css));
+        return;
+    }
+
+    $children = array();
+    foreach($element->childNodes as $child)
+    {
+        $children[] = $child;
+    }
+
+    // Indexed, since unwrapping a link adds what it held to the list.
+    for($i = 0; $i < count($children); $i++)
+    {
+        $child = $children[$i];
+
+        if($child instanceof DOMText)
+        {
+            // CDATA too: outside a stylesheet it is only text.
+            continue;
+        }
+
+        if(!$child instanceof DOMElement || $child->namespaceURI !== $svg)
+        {
+            $element->removeChild($child);
+            continue;
+        }
+
+        // A link would send a viewer elsewhere; what it wraps is still part of the drawing.
+        if($child->localName === 'a')
+        {
+            while($child->firstChild)
+            {
+                $grandchild = $child->firstChild;
+                $element->insertBefore($grandchild, $child);
+                if($grandchild instanceof DOMElement)
+                {
+                    $children[] = $grandchild;
+                }
+                elseif(!$grandchild instanceof DOMText)
+                {
+                    $element->removeChild($grandchild);
+                }
+            }
+            $element->removeChild($child);
+            continue;
+        }
+
+        if(!in_array($child->localName, events_unit_svg_elements(), true))
+        {
+            $element->removeChild($child);
+            continue;
+        }
+
+        events_unit_svg_clean_element($child);
+    }
+}
+
+/**
+ * The SVG elements a sanitised logo keeps: shapes, text, paint servers, clipping and
+ * filters. Not script, foreignObject, animation (which can rewrite an href) or feImage
+ * (which fetches one).
+ *
+ * @return array
+ */
+function events_unit_svg_elements()
+{
+    return array(
+        'svg', 'g', 'defs', 'symbol', 'use', 'switch', 'title', 'desc', 'style',
+        'path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'image',
+        'text', 'tspan', 'textPath',
+        'linearGradient', 'radialGradient', 'stop', 'pattern', 'clipPath', 'mask', 'marker',
+        'filter', 'feBlend', 'feColorMatrix', 'feComponentTransfer', 'feComposite',
+        'feConvolveMatrix', 'feDiffuseLighting', 'feDisplacementMap', 'feDistantLight',
+        'feDropShadow', 'feFlood', 'feFuncA', 'feFuncB', 'feFuncG', 'feFuncR',
+        'feGaussianBlur', 'feMerge', 'feMergeNode', 'feMorphology', 'feOffset',
+        'fePointLight', 'feSpecularLighting', 'feSpotLight', 'feTile', 'feTurbulence',
+    );
+}
+
+/**
+ * A stylesheet or attribute value from an SVG with anything that fetches taken out:
+ * imports dropped and every url() that is not a fragment of the same file made "none".
+ * '' when it cannot be read safely at all.
+ *
+ * @param string $css
+ * @return string
+ */
+function events_unit_svg_css($css)
+{
+    $css = (string)$css;
+
+    // An escape can spell any of what follows in a way none of it would match.
+    if(strpos($css, '\\') !== false || strpos($css, '<') !== false
+        || preg_match('#expression\s*\(|javascript\s*:|-moz-binding|behavior\s*:|image-set\s*\(|image\s*\(|cross-fade\s*\(#i', $css))
+    {
+        return '';
+    }
+
+    $css = preg_replace('#@import\b[^;]*;?#i', '', $css);
+    $css = preg_replace_callback('#url\s*\(\s*([\'"]?)\s*(.*?)\s*\1\s*\)#is', function($match)
+    {
+        return $match[2] !== '' && $match[2][0] === '#' ? $match[0] : 'none';
+    }, $css);
+
+    // Anything still reading url( was not closed in a way the pattern above could see.
+    return preg_match('#url\s*\(\s*[\'"]?\s*[^\s\'"\#]#i', $css) ? '' : (string)$css;
+}
+
+/**
+ * The extension a logo is stored under, from the name it came with.
+ *
+ * @param string $name A file name or a URL's path
+ * @return string Lower case, jpeg as jpg
+ */
+function events_unit_logo_extension($name)
+{
+    $extension = strtolower(pathinfo((string)$name, PATHINFO_EXTENSION));
+
+    return $extension === 'jpeg' ? 'jpg' : $extension;
+}
+
+/**
+ * Why a file cannot be used as a logo, or '' when it can: what it really is, read from
+ * its contents rather than from its name.
+ *
+ * @param string $contents
+ * @param string $extension From events_unit_logo_extension()
+ * @return string Finishes "Hunter's logo ..."
+ */
+function events_unit_logo_problem($contents, $extension)
+{
+    $types = array(
+        'png'  => IMAGETYPE_PNG,
+        'jpg'  => IMAGETYPE_JPEG,
+        'gif'  => IMAGETYPE_GIF,
+        'webp' => defined('IMAGETYPE_WEBP') ? IMAGETYPE_WEBP : -1,
+    );
+
+    if($extension === 'svg')
+    {
+        return events_unit_svg_error((string)$contents);
+    }
+
+    if(!isset($types[$extension]))
+    {
+        return "must be a PNG, JPEG, GIF, WebP or SVG image";
+    }
+
+    $image = (string)$contents !== '' ? @getimagesizefromstring((string)$contents) : false;
+    if(!$image || (int)$image[2] !== $types[$extension])
+    {
+        return "is not a " . strtoupper($extension) . " image";
+    }
+
+    return '';
+}
+
+/**
+ * A new path to keep a logo at, with the folder made if it is not there yet.
+ *
+ * Each logo gets a name of its own rather than one per region or board, so a browser
+ * holding the old logo in its cache never shows it in place of the new one.
+ *
+ * @param string $extension
+ * @return string From the board root, or '' when the folder cannot be made
+ */
+function events_unit_logo_new_path($extension)
+{
+    $dir = events_unit_logo_dir();
+    $target_dir = MYBB_ROOT . $dir;
+
+    if(!is_dir($target_dir))
+    {
+        @mkdir($target_dir, 0755, true);
+        // MyBB's own upload folders carry an empty index so the folder cannot be listed.
+        @file_put_contents($target_dir . '/index.html', "<html>\n<head>\n<title></title>\n</head>\n<body>\n&nbsp;\n</body>\n</html>");
+    }
+
+    return is_dir($target_dir) ? $dir . '/unit_' . bin2hex(random_bytes(8)) . '.' . $extension : '';
+}
+
+/**
+ * Check and keep an uploaded logo.
  *
  * @param array $file One entry of $_FILES
  * @param string $label What to call it in an error ("Hunter's logo")
@@ -381,59 +683,58 @@ function events_store_unit_logo(array $file, $label, array &$errors)
         return '';
     }
 
-    $extension = strtolower(pathinfo($name, PATHINFO_EXTENSION));
-    if($extension === 'jpeg')
+    $extension = events_unit_logo_extension($name);
+    $problem = events_unit_logo_problem((string)file_get_contents($tmp), $extension);
+    if($problem !== '')
     {
-        $extension = 'jpg';
-    }
-
-    // What the file really is, read from the file rather than from its name.
-    $types = array(
-        'png'  => IMAGETYPE_PNG,
-        'jpg'  => IMAGETYPE_JPEG,
-        'gif'  => IMAGETYPE_GIF,
-        'webp' => defined('IMAGETYPE_WEBP') ? IMAGETYPE_WEBP : -1,
-    );
-
-    if($extension === 'svg')
-    {
-        $problem = events_unit_svg_error((string)file_get_contents($tmp));
-        if($problem !== '')
-        {
-            $errors[] = $label . " " . $problem . ".";
-            return '';
-        }
-    }
-    elseif(isset($types[$extension]))
-    {
-        $image = @getimagesize($tmp);
-        if(!$image || (int)$image[2] !== $types[$extension])
-        {
-            $errors[] = $label . " is not a " . strtoupper($extension) . " image.";
-            return '';
-        }
-    }
-    else
-    {
-        $errors[] = $label . " must be a PNG, JPEG, GIF, WebP or SVG image.";
+        $errors[] = $label . " " . $problem . ".";
         return '';
     }
 
-    $dir = events_unit_logo_dir();
-    $target_dir = MYBB_ROOT . $dir;
+    $path = events_unit_logo_new_path($extension);
 
-    if(!is_dir($target_dir))
+    if($path === '' || !@move_uploaded_file($tmp, MYBB_ROOT . $path))
     {
-        @mkdir($target_dir, 0755, true);
-        // MyBB's own upload folders carry an empty index so the folder cannot be listed.
-        @file_put_contents($target_dir . '/index.html', "<html>\n<head>\n<title></title>\n</head>\n<body>\n&nbsp;\n</body>\n</html>");
+        $errors[] = $label . " could not be saved: the folder " . htmlspecialchars_uni(events_unit_logo_dir()) . " is not writable.";
+        return '';
     }
 
-    $path = $dir . '/unit_' . bin2hex(random_bytes(8)) . '.' . $extension;
+    @chmod(MYBB_ROOT . $path, 0644);
 
-    if(!is_dir($target_dir) || !@move_uploaded_file($tmp, MYBB_ROOT . $path))
+    return $path;
+}
+
+/**
+ * Keep a logo that came from somewhere other than an upload - another board's, fetched
+ * through Garrison Connect - after the same checks an upload gets. An SVG is sanitised
+ * first (events_unit_svg_sanitise()) rather than refused.
+ *
+ * @param string $contents
+ * @param string $extension From events_unit_logo_extension()
+ * @return string the stored path from the board root, or '' when it was refused or could
+ *                not be written
+ */
+function events_store_unit_logo_contents($contents, $extension)
+{
+    $contents = (string)$contents;
+
+    if($extension === 'svg' && $contents !== '' && strlen($contents) <= EVENTS_UNIT_LOGO_MAX_BYTES)
     {
-        $errors[] = $label . " could not be saved: the folder " . htmlspecialchars_uni($dir) . " is not writable.";
+        $contents = events_unit_svg_sanitise($contents);
+    }
+
+    if($contents === '' || strlen($contents) > EVENTS_UNIT_LOGO_MAX_BYTES || events_unit_logo_problem($contents, $extension) !== '')
+    {
+        return '';
+    }
+
+    $path = events_unit_logo_new_path($extension);
+    if($path === '' || @file_put_contents(MYBB_ROOT . $path, $contents) !== strlen($contents))
+    {
+        if($path !== '')
+        {
+            events_delete_unit_logo($path);
+        }
         return '';
     }
 

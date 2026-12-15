@@ -76,7 +76,10 @@ function events_admin_list_events()
 
     while($event = $db->fetch_array($query))
     {
-        $table->construct_cell("<a href=\"" . $mybb->settings['bburl'] . "/event.php?id=" . (int)$event['id'] . "\">" . htmlspecialchars_uni($event['title']) . "</a>");
+        // Another board's event, published here: it says whose.
+        $unit = events_connect_is_mirror($event) ? events_connect_mirror_unit($event) : null;
+        $table->construct_cell("<a href=\"" . $mybb->settings['bburl'] . "/event.php?id=" . (int)$event['id'] . "\">" . htmlspecialchars_uni($event['title']) . "</a>"
+            . ($unit ? "<br /><small class=\"connect_mirror_unit\">Run by " . htmlspecialchars_uni($unit['unit']) . "</small>" : ""));
         $table->construct_cell("<span class=\"event_status_" . htmlspecialchars_uni($event['status']) . "\">" . ucfirst($event['status']) . "</span>");
         $table->construct_cell($types[events_event_type($event)]);
         if($has_regions)
@@ -95,6 +98,17 @@ function events_admin_list_events()
         $table->construct_cell(htmlspecialchars_uni((string)$event['gec_username']));
 
         $popup = new PopupMenu("event_" . $event['id'], "Actions");
+
+        // Only the board that runs it can change it; this one can take it off.
+        if(events_connect_is_mirror($event))
+        {
+            $popup->add_item("View RSVPs", "index.php?module=events&amp;action=rsvps&amp;event_id=" . $event['id']);
+            $popup->add_item("Remove from This Board", "index.php?module=events&amp;action=connect&amp;connect_action=remove_mirror&amp;mirror=" . (int)$event['connect_mirror_id']);
+            $table->construct_cell($popup->fetch(), array("class" => "align_center"));
+            $table->construct_row();
+            continue;
+        }
+
         $popup->add_item("Edit", "index.php?module=events&amp;action=edit&amp;id=" . $event['id']);
         $popup->add_item("View RSVPs", "index.php?module=events&amp;action=rsvps&amp;event_id=" . $event['id']);
 
@@ -151,6 +165,8 @@ function events_admin_edit_event()
             flash_message("You do not have permission to edit this event.", "error");
             admin_redirect("index.php?module=events");
         }
+
+        events_admin_refuse_mirror($event);
     }
     elseif(!events_is_gec())
     {
@@ -352,6 +368,27 @@ function events_admin_edit_event()
     );
     $exclusions_container->end();
 
+    // Garrison Connect: whether the event goes to each connected board - the same setting
+    // as the Send column on that connection's page.
+    $connect_peers = events_event_connect_peers();
+    if($connect_peers)
+    {
+        $connect_container = new FormContainer("Garrison Connect");
+        foreach($connect_peers as $peer_id => $peer)
+        {
+            $connect_container->output_row(
+                htmlspecialchars_uni($peer['unit_name']),
+                htmlspecialchars_uni(events_event_connect_send_note($is_edit ? $event_id : 0, $peer_id)),
+                $form->generate_select_box("connect_send[" . (int)$peer_id . "]",
+                    array_map('htmlspecialchars_uni', events_event_connect_send_options($peer)),
+                    isset($values['connect_send'][$peer_id]) ? $values['connect_send'][$peer_id] : 'auto',
+                    array("id" => "connect_send_" . (int)$peer_id)),
+                "connect_send_" . (int)$peer_id
+            );
+        }
+        $connect_container->end();
+    }
+
     // Preview is an ordinary submit rather than anything scripted: it posts the form and
     // the page comes back with the rendered description above it, so it works with the
     // editor turned off and with no JavaScript at all.
@@ -418,6 +455,8 @@ function events_admin_set_status()
         admin_redirect("index.php?module=events");
     }
 
+    events_admin_refuse_mirror($event);
+
     $db->update_query("event_plugin_events", array(
         'status'     => $db->escape_string($status),
         'updated_at' => $db->escape_string(events_date('Y-m-d H:i:s')),
@@ -429,6 +468,7 @@ function events_admin_set_status()
     // the point at which it is announced.
     $thread_error = null;
     events_sync_event_thread($event_id, $thread_error);
+    events_connect_event_changed($event_id);
 
     if($thread_error !== null)
     {
@@ -466,49 +506,30 @@ function events_admin_delete_event()
         admin_redirect("index.php?module=events");
     }
 
-    // The announcement thread goes with the event. Left behind, it would outlive the
-    // exclusion rows that hide it - events_hidden_thread_ids() finds a thread through its
-    // event - so every member the event excluded could suddenly read it, and it would go
-    // on linking to an event that no longer exists. It goes wherever it has been filed:
-    // a thread a moderator moved is still this event's thread. The troop report's thread
-    // is not touched - it is the record of a troop that happened, and was never hidden.
-    if((int)$event['thread_id'] > 0)
-    {
-        $thread = $db->fetch_array($db->simple_select("threads", "tid", "tid = " . (int)$event['thread_id']));
-        if($thread)
-        {
-            require_once MYBB_ROOT . "inc/class_moderation.php";
+    events_admin_refuse_mirror($event);
 
-            $moderation = new Moderation;
-            $moderation->delete_thread((int)$thread['tid']);
-        }
-    }
-
-    // Remove the RSVP children before the RSVPs themselves.
-    $rsvp_ids = array();
-    $query = $db->simple_select("event_plugin_rsvps", "id", "event_id = " . $event_id);
-    while($row = $db->fetch_array($query))
-    {
-        $rsvp_ids[] = (int)$row['id'];
-    }
-
-    if(!empty($rsvp_ids))
-    {
-        $db->delete_query("event_plugin_rsvp_costumes", "rsvp_id IN (" . implode(',', $rsvp_ids) . ")");
-        $db->delete_query("event_plugin_rsvp_days", "rsvp_id IN (" . implode(',', $rsvp_ids) . ")");
-    }
-
-    $db->delete_query("event_plugin_rsvps", "event_id = " . $event_id);
-    $db->delete_query("event_plugin_event_days", "event_id = " . $event_id);
-    $db->delete_query("event_plugin_event_exclusions", "event_id = " . $event_id);
-    $db->delete_query("event_plugin_troop_reports", "event_id = " . $event_id);
-    // Its attendance goes too: the reports read an event's date and region off the event,
-    // so rows left behind would count a troop that no report can place anywhere.
-    events_delete_event_attendance($event_id);
-    $db->delete_query("event_plugin_events", "id = " . $event_id);
+    events_delete_event($event_id);
 
     events_log_action('delete', array($event_id, $event['title']));
 
+    // Every board it was published to takes it down.
+    events_connect_event_changed($event_id);
+
     flash_message("Event deleted successfully.", "success");
     admin_redirect("index.php?module=events");
+}
+
+/**
+ * Turn away a change to an event another board publishes here: it is theirs, and changing
+ * it is done on their board. Taking it off this one is the Garrison Connect tab's Remove.
+ *
+ * @param array $event
+ */
+function events_admin_refuse_mirror(array $event)
+{
+    if(events_connect_is_mirror($event))
+    {
+        flash_message(htmlspecialchars_uni(events_connect_mirror_refusal($event)), "error");
+        admin_redirect("index.php?module=events");
+    }
 }

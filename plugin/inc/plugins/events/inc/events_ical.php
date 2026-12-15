@@ -157,6 +157,23 @@ function events_ical_fold($line)
  */
 function events_ical_vevents(array $event, $user_id)
 {
+    // The instants are worked out from the event's wall clocks in the event's own zone -
+    // which for an event published here by another board is that board's.
+    return events_in_event_timezone($event, function() use ($event, $user_id)
+    {
+        return events_ical_vevents_in_zone($event, $user_id);
+    });
+}
+
+/**
+ * The body of events_ical_vevents(), run in the event's timezone.
+ *
+ * @param array $event
+ * @param int $user_id
+ * @return array
+ */
+function events_ical_vevents_in_zone(array $event, $user_id)
+{
     global $mybb;
 
     $event_id = (int)$event['id'];

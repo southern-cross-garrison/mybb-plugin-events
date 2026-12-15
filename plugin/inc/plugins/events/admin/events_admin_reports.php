@@ -301,7 +301,8 @@ function events_admin_report_table_people(array $rows, $report_url)
     foreach($rows as $row)
     {
         $name = htmlspecialchars_uni(events_admin_report_member_name($row));
-        if($row['username'] !== null && $row['username'] !== '')
+        // Only this board's members have an account here to link to.
+        if($row['username'] !== null && $row['username'] !== '' && $row['source_host'] === '')
         {
             $name = "<a href=\"index.php?module=user-users&amp;action=edit&amp;uid=" . (int)$row['user_id'] . "\">" . $name . "</a>";
         }
@@ -319,7 +320,7 @@ function events_admin_report_table_people(array $rows, $report_url)
         $table->construct_cell((int)$row['as_wrangler'], array("class" => "align_center"));
         $table->construct_cell(htmlspecialchars_uni($row['top_costume']));
         $table->construct_cell($last);
-        $table->construct_cell(isset($nudges[(int)$row['user_id']]) ? $nudges[(int)$row['user_id']] : '', array("class" => "align_center"));
+        $table->construct_cell($row['source_host'] === '' && isset($nudges[(int)$row['user_id']]) ? $nudges[(int)$row['user_id']] : '', array("class" => "align_center"));
         $table->construct_row(array("class" => "events_report_row"));
     }
 

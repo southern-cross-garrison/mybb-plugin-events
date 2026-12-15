@@ -27,14 +27,19 @@ require_once MYBB_ROOT . "inc/plugins/events/inc/events_render.php";
  * "12345") - a number alone could be a postcode or a head count, and a name alone could
  * be a mention of somebody who did not come. A wrangler holds no ID, so the name is it.
  *
+ * A member of another board, signed up through Garrison Connect, is named the way the
+ * draft names them - their garrison first ("Redback Garrison: casey") - and matched on
+ * all of it, so they and a member of this board who is also called casey cannot be
+ * credited for one another.
+ *
  * @param string $text The report as plain text (events_attendance_text())
- * @param array $attendee username, role, legion_id
+ * @param array $attendee username (or display_name), role, legion_id
  * @return bool
  */
 function events_attendance_matches($text, array $attendee)
 {
     $text = (string)$text;
-    $username = (string)$attendee['username'];
+    $username = isset($attendee['display_name']) ? (string)$attendee['display_name'] : (string)$attendee['username'];
 
     if($username === '' || !preg_match('/(?<![\p{L}\p{N}_])' . preg_quote($username, '/') . '(?![\p{L}\p{N}_])/u', $text))
     {
@@ -153,12 +158,29 @@ function events_write_troop_attendance($event_id)
         }
     }
 
+    // A member of this board is looked for in the report with every other garrison's
+    // members' names taken out of it: "Redback Garrison: casey" names their casey, not
+    // ours.
+    $connect_names = array();
+    foreach($signups as $attendee)
+    {
+        if($attendee['is_connect'])
+        {
+            $connect_names[] = $attendee['display_name'];
+        }
+    }
+    usort($connect_names, function($a, $b) { return strlen($b) - strlen($a); });
+    $local_text = $connect_names ? str_replace($connect_names, ' ', $text) : $text;
+
+    // Everybody whose row can be counted again: a member of this board who still exists,
+    // and a member of another board this board still knows.
     $existing = array();
     $query = $db->query("
         SELECT a.id
         FROM " . TABLE_PREFIX . "event_plugin_attendance a
-        INNER JOIN " . TABLE_PREFIX . "users u ON u.uid = a.user_id
-        WHERE a.event_id = " . $event_id . "
+        LEFT JOIN " . TABLE_PREFIX . "users u ON a.source_host = '' AND u.uid = a.user_id
+        LEFT JOIN " . TABLE_PREFIX . "event_plugin_connect_members cm ON a.source_host != '' AND cm.source_host = a.source_host AND cm.source_uid = a.user_id
+        WHERE a.event_id = " . $event_id . " AND (u.uid IS NOT NULL OR cm.source_uid IS NOT NULL)
     ");
     while($row = $db->fetch_array($query))
     {
@@ -177,7 +199,7 @@ function events_write_troop_attendance($event_id)
 
     foreach($signups as $attendee)
     {
-        if(!events_attendance_matches($text, $attendee))
+        if(!events_attendance_matches($attendee['is_connect'] ? $text : $local_text, $attendee))
         {
             continue;
         }
@@ -185,6 +207,7 @@ function events_write_troop_attendance($event_id)
         $attendance_id = (int)$db->insert_query("event_plugin_attendance", array(
             'event_id'    => $event_id,
             'user_id'     => (int)$attendee['uid'],
+            'source_host' => $db->escape_string($attendee['host']),
             'role'        => $db->escape_string(events_rsvp_role($attendee['role'])),
             'recorded_at' => $db->escape_string($now),
         ));
@@ -199,6 +222,10 @@ function events_write_troop_attendance($event_id)
 
         $counted++;
     }
+
+    // Every board this event went to with full signups credits its own members from it.
+    require_once MYBB_ROOT . "inc/plugins/events/inc/events_connect_signups.php";
+    events_connect_credits_changed($event_id);
 
     return $counted;
 }
@@ -324,16 +351,16 @@ function events_attendance_summary(array $filters)
     $where = events_attendance_where($filters);
 
     $row = $db->fetch_array($db->query("
-        SELECT COUNT(DISTINCT a.event_id, a.user_id) AS troops,
+        SELECT COUNT(DISTINCT a.event_id, a.source_host, a.user_id) AS troops,
                COUNT(DISTINCT a.event_id) AS events,
-               COUNT(DISTINCT a.user_id) AS members,
+               COUNT(DISTINCT a.source_host, a.user_id) AS members,
                COUNT(DISTINCT e.region) AS regions
         FROM " . events_attendance_from() . "
         WHERE {$where}
     "));
 
     $costumes = $db->fetch_array($db->query("
-        SELECT COUNT(DISTINCT c.costume) AS costumes, COUNT(*) AS worn, COUNT(DISTINCT a.user_id) AS costumed
+        SELECT COUNT(DISTINCT c.costume) AS costumes, COUNT(*) AS worn, COUNT(DISTINCT a.source_host, a.user_id) AS costumed
         FROM " . events_attendance_from() . "
         INNER JOIN " . TABLE_PREFIX . "event_plugin_attendance_costumes c ON c.attendance_id = a.id
         WHERE {$where}
@@ -463,14 +490,14 @@ function events_attendance_by_month($view, array $filters, $max_months = 24)
         case 'people':
             $title = 'Members trooping per month';
             $keys = array('members' => array('Members', 'events_chart_trooper'));
-            $sql = "SELECT {$month} AS month, 'members' AS series, COUNT(DISTINCT a.user_id) AS n FROM {$from} WHERE {$where} GROUP BY {$month}";
+            $sql = "SELECT {$month} AS month, 'members' AS series, COUNT(DISTINCT a.source_host, a.user_id) AS n FROM {$from} WHERE {$where} GROUP BY {$month}";
             $classify = null;
             break;
 
         case 'regions':
             $title = 'Troops per month by region';
             $keys = events_attendance_series_keys(events_regions(), 'Other regions');
-            $sql = "SELECT {$month} AS month, e.region AS series, COUNT(DISTINCT a.event_id, a.user_id) AS n FROM {$from} WHERE {$where} GROUP BY {$month}, e.region";
+            $sql = "SELECT {$month} AS month, e.region AS series, COUNT(DISTINCT a.event_id, a.source_host, a.user_id) AS n FROM {$from} WHERE {$where} GROUP BY {$month}, e.region";
             $classify = events_attendance_series_classifier('regions');
             break;
 
@@ -698,7 +725,7 @@ function events_attendance_count($view, array $filters)
             $from = events_attendance_from() . " INNER JOIN " . TABLE_PREFIX . "event_plugin_attendance_costumes c ON c.attendance_id = a.id";
             break;
         default:
-            $select = "COUNT(DISTINCT a.user_id)";
+            $select = "COUNT(DISTINCT a.source_host, a.user_id)";
             $from = events_attendance_from();
     }
 
@@ -734,8 +761,8 @@ function events_attendance_report($view, array $filters, $ascending, $start, $li
             $role = !empty($filters['role']) ? " AND r.role = '" . $db->escape_string($filters['role']) . "'" : "";
             $query = $db->query("
                 SELECT e.id, e.title, e.start_date, e.region,
-                       COUNT(DISTINCT a.user_id) AS attended,
-                       (SELECT COUNT(DISTINCT r.user_id) FROM " . TABLE_PREFIX . "event_plugin_rsvps r
+                       COUNT(DISTINCT a.source_host, a.user_id) AS attended,
+                       (SELECT COUNT(DISTINCT r.source_host, r.user_id) FROM " . TABLE_PREFIX . "event_plugin_rsvps r
                         WHERE r.event_id = e.id{$role}) AS signups
                 FROM " . events_attendance_from() . "
                 WHERE {$where}
@@ -748,8 +775,8 @@ function events_attendance_report($view, array $filters, $ascending, $start, $li
             $query = $db->query("
                 SELECT e.region,
                        COUNT(DISTINCT a.event_id) AS events,
-                       COUNT(DISTINCT a.event_id, a.user_id) AS troops,
-                       COUNT(DISTINCT a.user_id) AS members
+                       COUNT(DISTINCT a.event_id, a.source_host, a.user_id) AS troops,
+                       COUNT(DISTINCT a.source_host, a.user_id) AS members
                 FROM " . events_attendance_from() . "
                 WHERE {$where}
                 GROUP BY e.region
@@ -761,7 +788,7 @@ function events_attendance_report($view, array $filters, $ascending, $start, $li
             $query = $db->query("
                 SELECT c.costume,
                        COUNT(*) AS worn,
-                       COUNT(DISTINCT a.user_id) AS members,
+                       COUNT(DISTINCT a.source_host, a.user_id) AS members,
                        MAX(e.start_date) AS last_date
                 FROM " . events_attendance_from() . "
                 INNER JOIN " . TABLE_PREFIX . "event_plugin_attendance_costumes c ON c.attendance_id = a.id
@@ -772,17 +799,21 @@ function events_attendance_report($view, array $filters, $ascending, $start, $li
             break;
 
         default:
+            // A member of another board who trooped one of this board's events through
+            // Garrison Connect is named by their garrison and their name there.
             $query = $db->query("
-                SELECT a.user_id, u.username,
+                SELECT a.user_id, a.source_host,
+                       COALESCE(u.username, CONCAT(cm.unit_name, ': ', cm.username)) AS username,
                        COUNT(DISTINCT a.event_id) AS troops,
                        SUM(a.role = 'trooper') AS as_trooper,
                        SUM(a.role = 'wrangler') AS as_wrangler,
                        MAX(e.start_date) AS last_date
                 FROM " . events_attendance_from() . "
-                LEFT JOIN " . TABLE_PREFIX . "users u ON u.uid = a.user_id
+                LEFT JOIN " . TABLE_PREFIX . "users u ON a.source_host = '' AND u.uid = a.user_id
+                LEFT JOIN " . TABLE_PREFIX . "event_plugin_connect_members cm ON a.source_host != '' AND cm.source_host = a.source_host AND cm.source_uid = a.user_id
                 WHERE {$where}
-                GROUP BY a.user_id, u.username
-                ORDER BY troops {$direction}, last_date DESC, a.user_id ASC
+                GROUP BY a.source_host, a.user_id, username
+                ORDER BY troops {$direction}, last_date DESC, a.source_host ASC, a.user_id ASC
             " . $limit_sql);
     }
 
@@ -816,51 +847,52 @@ function events_attendance_add_member_details(array $rows, array $filters)
         return $rows;
     }
 
-    $uids = array();
+    // By member (events_member_key()): a uid is only somebody together with their board.
+    $keys = array();
     foreach($rows as $row)
     {
-        $uids[] = (int)$row['user_id'];
+        $keys[] = "'" . $db->escape_string(events_member_key($row['source_host'], $row['user_id'])) . "'";
     }
-    $in = implode(',', $uids);
-    $where = events_attendance_where($filters) . " AND a.user_id IN (" . $in . ")";
+    $member = "CONCAT(a.source_host, '|', a.user_id)";
+    $where = events_attendance_where($filters) . " AND " . $member . " IN (" . implode(',', $keys) . ")";
 
     $costumes = array();
     $query = $db->query("
-        SELECT a.user_id, c.costume, COUNT(*) AS worn
+        SELECT {$member} AS member, c.costume, COUNT(*) AS worn
         FROM " . events_attendance_from() . "
         INNER JOIN " . TABLE_PREFIX . "event_plugin_attendance_costumes c ON c.attendance_id = a.id
         WHERE {$where}
-        GROUP BY a.user_id, c.costume
+        GROUP BY member, c.costume
         ORDER BY worn DESC, c.costume ASC
     ");
     while($row = $db->fetch_array($query))
     {
-        if(!isset($costumes[(int)$row['user_id']]))
+        if(!isset($costumes[$row['member']]))
         {
-            $costumes[(int)$row['user_id']] = $row['costume'];
+            $costumes[$row['member']] = $row['costume'];
         }
     }
 
     $last = array();
     $query = $db->query("
-        SELECT a.user_id, e.id, e.title, e.start_date
+        SELECT {$member} AS member, e.id, e.title, e.start_date
         FROM " . events_attendance_from() . "
         WHERE {$where}
         ORDER BY e.start_date DESC, e.id DESC
     ");
     while($row = $db->fetch_array($query))
     {
-        if(!isset($last[(int)$row['user_id']]))
+        if(!isset($last[$row['member']]))
         {
-            $last[(int)$row['user_id']] = $row;
+            $last[$row['member']] = $row;
         }
     }
 
     foreach($rows as &$row)
     {
-        $uid = (int)$row['user_id'];
-        $row['top_costume'] = isset($costumes[$uid]) ? $costumes[$uid] : '';
-        $row['last_event'] = isset($last[$uid]) ? $last[$uid] : null;
+        $key = events_member_key($row['source_host'], $row['user_id']);
+        $row['top_costume'] = isset($costumes[$key]) ? $costumes[$key] : '';
+        $row['last_event'] = isset($last[$key]) ? $last[$key] : null;
     }
     unset($row);
 
@@ -889,7 +921,7 @@ function events_attendance_member($uid)
     $query = $db->query("
         SELECT a.id, a.role, e.id AS event_id, e.title, e.start_date, e.region, e.status, e.thread_id
         FROM " . events_attendance_from() . "
-        WHERE a.user_id = " . $uid . "
+        WHERE a.source_host = '' AND a.user_id = " . $uid . "
         ORDER BY e.start_date DESC, e.id DESC, a.role ASC
     ");
     while($row = $db->fetch_array($query))
@@ -986,7 +1018,7 @@ function events_attendance_percentile($uid)
     $query = $db->query("
         SELECT a.user_id, COUNT(DISTINCT a.event_id) AS troops
         FROM " . TABLE_PREFIX . "event_plugin_attendance a
-        INNER JOIN " . TABLE_PREFIX . "users u ON u.uid = a.user_id
+        INNER JOIN " . TABLE_PREFIX . "users u ON a.source_host = '' AND u.uid = a.user_id
         GROUP BY a.user_id
     ");
     while($row = $db->fetch_array($query))

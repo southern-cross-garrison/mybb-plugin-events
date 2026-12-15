@@ -18,6 +18,8 @@ if(!defined("IN_MYBB"))
     die("Direct initialization of this file is not allowed.");
 }
 
+require_once MYBB_ROOT . "inc/plugins/events/inc/events_functions.php";
+
 /**
  * The <link> that styles the charts.
  *
@@ -26,7 +28,7 @@ if(!defined("IN_MYBB"))
  */
 function events_chart_assets($base)
 {
-    return '<link rel="stylesheet" href="' . $base . 'events-charts.css" />';
+    return '<link rel="stylesheet" href="' . events_asset_href($base, 'events-charts.css') . '" />';
 }
 
 /**

@@ -50,7 +50,7 @@ baseline picks the change up.
   records the run's _content_ as well: the last test's threads, posts and PMs are still on
   the board when the run ends, so a snapshot taken after a run bakes them into the
   baseline that every later run starts from. Restoring first is what clears them.
-- The plugin has to run on PHP 7.4 (the garrison's host) and the latest 8.x, and CI runs
+- The plugin runs on PHP 7.4 to the latest 8.x (the garrison's host is 8.2), and CI runs
   the suite on both (`PHP_VERSION`, see README). Write for 7.4 - no `str_contains()`,
   `match`, `?->` or other 8.x additions - and for 8's strictness: an undefined index or
   property that 7.4 reports as a notice MyBB ignores is a logged warning on 8, which fails
@@ -132,9 +132,10 @@ baseline picks the change up.
   subject in a forum is an `<a href="">`, so nothing a test posts - an event announcement,
   a troop report - can be reached from the forum it was posted into.
 - The theme's TK ID badge under each avatar is filled by a script in its `headerinclude`,
-  from the profile field named "TKID" or "Legion ID" - on posts, the chip MyBB prints for a
-  field set to show on the postbit. `scripts/provision.php` turns that on for the Legion ID
-  field; it never chooses a field's id, since the script runs on boards that are not ours.
+  from the profile field named "TKID", "Legion ID" or "Legion ID (TKID)" (production's) - on
+  posts, the chip MyBB prints for a field set to show on the postbit. `scripts/provision.php`
+  turns that on for the Legion ID field; it never chooses a field's id, since the script runs
+  on boards that are not ours.
 
 - Plugin settings are created by `events_install_settings()`, which runs from _both_
   `events_install()` and `events_activate()`. MyBB gives plugins no upgrade hook, so a
@@ -253,8 +254,8 @@ baseline picks the change up.
   events are cross-posted here: each one needs an `external_signup_url`, and the card, the
   RSVP confirm step and the announcement post all say signing up here is not signing up
   with them. The unit map is JSON, not `Region=value` pairs, because a unit's name is free
-  text. Its logos are files in `uploads/events/`, the only files the plugin writes: one per
-  upload under a random name, stored only once the rest of the settings form has
+  text. Its logos are files in `uploads/events/`, which with the Garrison Connect logos
+  are the only files the plugin writes: one per upload under a random name, stored only once the rest of the settings form has
   validated, and deleted once the setting stops naming them - on replace, Remove, clearing
   Run by, deleting the region and uninstall. `events_delete_unit_logo()` refuses any path
   it did not generate, since the setting can be edited by hand. SVGs are accepted but
@@ -632,3 +633,107 @@ baseline picks the change up.
   which global setup copies to the forum root and which answers 503 unless a test stubs an
   answer (`tests/helpers/legion-api.ts`); the `cleanBoard` fixture clears the stubs. The
   fetch uses curl directly, not `fetch_remote_file()`, which refuses localhost and waits 10s.
+
+## Garrison Connect
+
+Boards running the plugin linked to each other (`PLUGIN.md` has the administrator's view).
+The code is `events_connect*.php`; its suite is `tests/connect/`, run with
+`npx playwright test -c playwright.connect.config.ts` after `./scripts/connect-env.sh`
+(README). That suite holds the same lock as the main one, and `scripts/connect-restore.sh`
+wrecks a run in flight exactly as `db-restore.sh` does - gate it on the lock the same way.
+
+- **A trooper is a pair, never a uid.** `rsvps` and `attendance` carry `source_host`: ''
+  for this board's members, the other board's address for a member signed up through
+  Garrison Connect, whose `user_id` is their uid _there_. Board B's member 5 and this
+  board's member 5 are two people. In PHP the identity is `events_member_key()`
+  ("host|uid"), and anything that tells signups apart - queues, waitlist moves, the
+  attendance sheet's merge, "is this me" - compares keys. A query that means "this
+  board's member" says `source_host = ''`, or member 5 here reads member 5 of another
+  board's signup as their own; a uid whose host is not '' is never handed to MyBB
+  (`get_user()`, a PM, a profile link). Signup rows carry `data-member` always and
+  `data-uid` only for this board's members. What another board told us about its members
+  is `event_plugin_connect_members`, keyed by the same pair.
+- **MyBB casts any `uid` request parameter to an integer** before the plugin reads it, so
+  a key travels as `member` (`events_remove_signup_query()`). A `uid` carrying a key
+  arrives as 0.
+- **A board proves who it is by answering at its address**, over HTTPS curl verifies
+  against the trust store (`events_connect_http()`), and every message after approval is
+  HMAC-signed, stamped and nonced (`events_connect_signature()`). Never turn verification
+  off, and never trust an address a message claims for itself. `config.php`'s
+  `events_connect_url` and `events_connect_allow_private` exist for the test boards and
+  have no Admin CP setting on purpose.
+- **Nothing is sent from the request that made the change, and nothing outbound happens
+  under a GET_LOCK.** A change queues an outbox row naming what changed
+  (`events_connect_queue()`), and the message is written when the task delivers it, so a
+  row queued twice goes once and always as things are by then. The only synchronous calls
+  are the handshake and a member's signup to another board's event.
+- **No message carries the recipient's own URL.** The live host's ModSecurity refuses a
+  POST carrying a link to its own site (see the memory note about it); `verify` sends a
+  hash of the address it is checking for that reason.
+- **Another board's event shown here is an ordinary event row** with `connect_mirror_id`
+  set, written through `events_save_event()` with `$input['connect']`
+  (`events_connect_apply_mirror()`), so a day it loses cancels the signups on it like one
+  of ours. It is never sent on to a third board, never edited here (both forms and the
+  status action refuse it - `events_connect_is_mirror()`), and with full signups never
+  rebalanced here: `events_rebalance_waitlist()` returns early and the roster the other
+  board sends replaces the signups wholesale (`events_connect_apply_roster()`).
+- **A mirror keeps its own board's timezone** in `events.timezone`. Anything that compares
+  an event's dates with now runs inside `events_in_event_timezone()` (or after
+  `events_enter_event_timezone()` on a page about one event) - `events_has_ended()` and
+  `events_event_signup_lock_reason()` already do. Formatting a stored wall clock needs no
+  zone, since it is read and written in the same one.
+- **Region names are keys on both sides**, so a rename is a sixth thing to keep in step:
+  `events_admin_apply_region_moves()` calls `events_connect_regions_moved()`, which renames
+  the regions sent automatically, re-keys where incoming events land, and tells connected
+  boards so they can re-key their rules for ours.
+- **A connected board speaks only for its own members and its own events.** A notice is
+  PM'd as this board itself, past the member's PM settings, so `events_connect_api_notice()`
+  delivers one only to a member `event_plugin_connect_mirror_members` lists for one of that
+  board's mirrors (written as rosters name them, kept after they leave, since the removal
+  notice arrives after the roster that dropped them). A coordinator's removal also asks
+  `events_pm_block_reason()` and goes as escaped text, not MyCode. A roster naming a third
+  board's member writes their `connect_members` row only if nobody has, or if this sender
+  wrote it (`events_connect_record_member()`); their own board's word is never overwritten,
+  or any connected board could rename them and change whether a troop report counts them.
+  A roster applies only to a full-signups mirror.
+- **Every write to an event's signups ends in `events_rebalance_waitlist()`**, which is
+  where the roster goes out to boards with full signups (`events_connect_roster_changed()`).
+  A new path that changes signups without rebalancing leaves those boards behind.
+- **A copy of an event that has happened is never deleted for a routing reason.** Its
+  thread, signups and attendance are this board's history, and deleting it takes members'
+  troop credit with it. A region map that stops showing it, a withdrawal or a severed
+  connection leave it (archived, for the last two); only an administrator's own Remove
+  deletes one. A copy is filed by the mirror row's `remote_region`, which a rename keeps
+  current, never by the region in its stored snapshot, which is stale until the next send.
+- **A board's region config is delivered before its events** (`events_connect_deliver()`
+  orders by kind, then id): an event row queued before a rename keeps its older id, and
+  arriving first it found no rule for its new region name and was taken down.
+- **When an event stops going to a board with full signups, that board's members come off
+  it** (the withdraw message's `after`), and when this board takes a full copy down on its
+  own account it queues withdrawals for its members (`events_connect_queue_local_withdrawals()`).
+  Either way round, nobody is left holding a place on an event their board no longer shows.
+  A withdrawal for a member who was deleted or whose copy came down is refused nothing by
+  the cutoff, but never touches an event that has happened.
+- **Every upsert with full signups is followed by a roster at a new revision**, so a copy
+  made fresh - or made again - shows who is going without waiting for somebody's place to
+  change. A roster naming a day the copy does not have yet is applied but its revision not
+  recorded, so the next one applies in full.
+- **A Connect test never deletes a fixture user on any board.** The users table is not
+  restored between tests, so a deleted `b_trooper1` broke every later test that used them,
+  in whichever spec ran next. Register a throwaway, as `signups.spec.ts` does.
+- **A garrison's logo is a file like a region unit's**, in `uploads/events/` under the same
+  `unit_` names, so uninstall and `events_delete_unit_logo()` cover it. This board's is the
+  `events_unit_logo` setting, uploaded from the tab's Edit page; another board's is
+  `connect_peers.logo`, a copy fetched only from that board's own `base_url` - for a
+  request, once the verify call has proved that address, so the request can show it - and
+  put through the upload's checks, except that an SVG is rebuilt from an allowlist
+  (`events_unit_svg_sanitise()`) and stays a vector rather than being refused: nobody on
+  the receiving board could be told why it was, and fetched again only when the
+  `logo_hash` they send changes (`events_connect_receive_logo()`). A logo that fails is
+  ignored, never a failed message. Housekeeping deletes the copy for a request that ended
+  without ever connecting; a severed connection keeps it, since its archived events still
+  show it. Saving a new name or logo queues a `config` to every
+  connection, which carries `events_connect_self_info()`; the daily ping carries it too.
+  `resetConnectState()` clears the setting and the files between tests.
+- **PHP 8.5 deprecates `curl_close()`**, which has done nothing since 8.0; call it only
+  below 8 (`events_connect_http()`).

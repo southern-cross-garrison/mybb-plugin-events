@@ -130,28 +130,57 @@ define('EVENTS_DEFAULT_WWCC_NAME', 'WWCC');
 define('EVENTS_DEFAULT_LEGION_API_URL', 'https://api.501st.com');
 
 /**
- * The configured timezone's identifier, or UTC when there is not a usable one.
+ * The timezone dates are being read and written in: the board's, unless the code running
+ * is working on an event that keeps its own (events_in_event_timezone()).
  *
  * @return string
  */
 function events_timezone_name()
 {
-    // Keyed by the raw setting rather than resolved once, so a request that changes the
+    global $events_timezone_scope;
+
+    if(!empty($events_timezone_scope))
+    {
+        return end($events_timezone_scope);
+    }
+
+    return events_board_timezone_name();
+}
+
+/**
+ * The configured timezone's identifier, or UTC when there is not a usable one.
+ *
+ * @return string
+ */
+function events_board_timezone_name()
+{
+    return events_valid_timezone_name(events_get_setting('timezone'));
+}
+
+/**
+ * A timezone identifier PHP can resolve, or the default.
+ *
+ * @param string $name
+ * @return string
+ */
+function events_valid_timezone_name($name)
+{
+    // Keyed by the raw name rather than resolved once, so a request that changes the
     // setting (the Admin CP settings page) does not go on answering with the old zone.
     static $resolved = array();
 
-    $setting = trim((string)events_get_setting('timezone'));
+    $name = trim((string)$name);
 
-    if(!isset($resolved[$setting]))
+    if(!isset($resolved[$name]))
     {
-        $resolved[$setting] = EVENTS_DEFAULT_TIMEZONE;
+        $resolved[$name] = EVENTS_DEFAULT_TIMEZONE;
 
-        if($setting !== '')
+        if($name !== '')
         {
             try
             {
-                new DateTimeZone($setting);
-                $resolved[$setting] = $setting;
+                new DateTimeZone($name);
+                $resolved[$name] = $name;
             }
             catch(Exception $e)
             {
@@ -161,7 +190,92 @@ function events_timezone_name()
         }
     }
 
-    return $resolved[$setting];
+    return $resolved[$name];
+}
+
+/**
+ * The timezone an event's dates are wall clocks in.
+ *
+ * The board's, for every event the board made. An event another board publishes here
+ * through Garrison Connect keeps the zone it was made in (events.timezone): a Brisbane
+ * event that starts at 8am starts at 8am in Brisbane, and a board in Sydney during
+ * daylight saving shows it as 8am Brisbane time rather than moving it to 9am, which is
+ * when nobody from Brisbane will be there.
+ *
+ * @param array $event
+ * @return string
+ */
+function events_event_timezone_name(array $event)
+{
+    $zone = isset($event['timezone']) ? trim((string)$event['timezone']) : '';
+
+    return $zone === '' ? events_board_timezone_name() : events_valid_timezone_name($zone);
+}
+
+/**
+ * Do some work in an event's timezone: every date read or written while it runs is a wall
+ * clock in that zone. Nests, and is put back however the work ends.
+ *
+ * @param array $event
+ * @param callable $work
+ * @return mixed What $work returns
+ */
+function events_in_event_timezone(array $event, $work)
+{
+    global $events_timezone_scope;
+
+    if(!is_array($events_timezone_scope))
+    {
+        $events_timezone_scope = array();
+    }
+
+    $events_timezone_scope[] = events_event_timezone_name($event);
+
+    try
+    {
+        return $work();
+    }
+    finally
+    {
+        array_pop($events_timezone_scope);
+    }
+}
+
+/**
+ * Put the rest of the request in an event's timezone - for a page that is about one event
+ * from top to bottom (the signup form, the attendance sheet).
+ *
+ * @param array $event
+ */
+function events_enter_event_timezone(array $event)
+{
+    global $events_timezone_scope;
+
+    if(!is_array($events_timezone_scope))
+    {
+        $events_timezone_scope = array();
+    }
+
+    $events_timezone_scope[] = events_event_timezone_name($event);
+}
+
+/**
+ * Where an event's times are, when that is not where the board is: "Brisbane time".
+ *
+ * @param array $event
+ * @return string '' for an event in the board's own zone
+ */
+function events_event_timezone_label(array $event)
+{
+    $zone = events_event_timezone_name($event);
+    if($zone === events_board_timezone_name())
+    {
+        return '';
+    }
+
+    $parts = explode('/', $zone);
+
+    return str_replace('_', ' ', end($parts)) . ' time';
 }
 
 /**
@@ -1234,19 +1348,40 @@ function events_signup_lock_reason($event, $user_id = null)
         return 'excluded';
     }
 
-    if(!empty($event['signup_cutoff']) && $event['signup_cutoff'] !== '0000-00-00 00:00:00')
+    return events_event_signup_lock_reason($event);
+}
+
+/**
+ * Why an event is closed to signups from anybody at all, whoever is asking: not live, past
+ * its cutoff, or over. Asked for a member of this board by events_signup_lock_reason(),
+ * and for a member of a connected board by the signup another board sends here.
+ *
+ * @param array $event
+ * @return string|null not_live, cutoff_passed or event_ended; null when it is open
+ */
+function events_event_signup_lock_reason(array $event)
+{
+    if($event['status'] !== 'live')
     {
-        if(events_strtotime($event['signup_cutoff']) <= TIME_NOW)
-        {
-            return 'cutoff_passed';
-        }
-    }
-    elseif(events_strtotime($event['end_date']) <= TIME_NOW)
-    {
-        return 'event_ended';
+        return 'not_live';
     }
 
-    return null;
+    return events_in_event_timezone($event, function() use ($event)
+    {
+        if(!empty($event['signup_cutoff']) && $event['signup_cutoff'] !== '0000-00-00 00:00:00')
+        {
+            if(events_strtotime($event['signup_cutoff']) <= TIME_NOW)
+            {
+                return 'cutoff_passed';
+            }
+        }
+        elseif(events_strtotime($event['end_date']) <= TIME_NOW)
+        {
+            return 'event_ended';
+        }
+
+        return null;
+    });
 }
 
 /**
@@ -1321,6 +1456,125 @@ function events_signup_lock_label($reason, $event = null)
 }
 
 /**
+ * Who a signup belongs to, as one string: "host|uid".
+ *
+ * Every trooper is a pair - the board their account is on, and their uid there - because
+ * Garrison Connect lets members of other boards sign up to this board's events without an
+ * account here. '' is this board, so this board's member 5 is "|5", and member 5 of the
+ * board at garrison-b.test is "garrison-b.test|5": two different people, though they share
+ * a uid. Queues, waitlist moves and the attendance sheet tell people apart by this, never
+ * by the uid alone; and nothing that hands a uid to MyBB - a PM, a profile link - is ever
+ * given one whose host is not ''.
+ *
+ * @param string $host
+ * @param int $uid
+ * @return string
+ */
+function events_member_key($host, $uid)
+{
+    return (string)$host . '|' . (int)$uid;
+}
+
+/**
+ * The member a signup function was asked about, from whatever it was given: a uid or null
+ * (the current user) for this board's members, or a key from events_member_key().
+ *
+ * @param int|string|null $member
+ * @return array|null 'host', 'uid' and 'key'; null for a member of this board who does
+ *                    not exist
+ */
+function events_signup_member($member = null)
+{
+    if(is_string($member) && strpos($member, '|') !== false)
+    {
+        list($host, $uid) = explode('|', $member, 2);
+        if($host !== '')
+        {
+            return array('host' => $host, 'uid' => (int)$uid, 'key' => events_member_key($host, $uid));
+        }
+        $member = (int)$uid;
+    }
+
+    $user = events_get_user($member);
+    if(empty($user['uid']))
+    {
+        return null;
+    }
+
+    return array('host' => '', 'uid' => (int)$user['uid'], 'key' => events_member_key('', $user['uid']));
+}
+
+/**
+ * What a member is called on this board: their username, or for a member of another
+ * board, their garrison's name and their username there ("Redback Garrison: casey").
+ *
+ * @param string $host
+ * @param int $uid
+ * @return string Unescaped; '' for somebody nobody here knows of
+ */
+function events_member_display_name($host, $uid)
+{
+    global $db;
+
+    if($host === '')
+    {
+        $user = get_user((int)$uid);
+        return $user ? (string)$user['username'] : '';
+    }
+
+    $member = $db->fetch_array($db->simple_select("event_plugin_connect_members", "unit_name, username",
+        "source_host = '" . $db->escape_string($host) . "' AND source_uid = " . (int)$uid));
+
+    return $member ? $member['unit_name'] . ': ' . $member['username'] : '';
+}
+
+/**
+ * Whether an event is another board's, with signups taken on that board - the
+ * Garrison Connect question, asked from anywhere without loading Garrison Connect for
+ * every event that is not one.
+ *
+ * @param array $event
+ * @return bool
+ */
+function events_is_full_mirror_event($event)
+{
+    if(empty($event['connect_mirror_id']))
+    {
+        return false;
+    }
+
+    require_once MYBB_ROOT . "inc/plugins/events/inc/events_connect.php";
+
+    return events_connect_is_full_mirror($event);
+}
+
+/**
+ * The key of a member, without looking anybody up: for comparing against keys already in
+ * hand.
+ *
+ * @param int|string $member A uid of this board's, or a key
+ * @return string
+ */
+function events_member_key_of($member)
+{
+    return is_string($member) && strpos($member, '|') !== false ? $member : events_member_key('', (int)$member);
+}
+
+/**
+ * The SQL that picks out one member's rows.
+ *
+ * @param array $member From events_signup_member()
+ * @param string $alias Table alias, with its dot
+ * @return string
+ */
+function events_member_sql(array $member, $alias = '')
+{
+    global $db;
+
+    return $alias . "source_host = '" . $db->escape_string($member['host']) . "' AND " . $alias . "user_id = " . (int)$member['uid'];
+}
+
+/**
  * Has the user signed up to this event in the given role?
  *
  * Defaults to 'trooper' so that any caller which does not care keeps the meaning it had
@@ -1342,7 +1596,7 @@ function events_has_rsvped($event_id, $user_id = null, $role = 'trooper')
     }
 
     $query = $db->simple_select("event_plugin_rsvps", "id",
-        "event_id = " . (int)$event_id . " AND user_id = " . (int)$user['uid']
+        "event_id = " . (int)$event_id . " AND source_host = '' AND user_id = " . (int)$user['uid']
         . " AND role = '" . $db->escape_string(events_rsvp_role($role)) . "' AND status = 'attending'");
 
     return $db->num_rows($query) > 0;
@@ -1420,15 +1674,16 @@ function events_get_user_signup($event_id, $user_id = null)
 {
     global $db;
 
-    $user = events_get_user($user_id);
-    if(empty($user['uid']))
+    // A member of another board has no account here to look up: their key is them.
+    $member = events_signup_member($user_id);
+    if(!$member)
     {
         return array();
     }
 
     $signup = array();
     $query = $db->simple_select("event_plugin_rsvps", "id, role, rsvp_date, status",
-        "event_id = " . (int)$event_id . " AND user_id = " . (int)$user['uid']);
+        "event_id = " . (int)$event_id . " AND " . events_member_sql($member));
     while($row = $db->fetch_array($query))
     {
         $rsvp_id = (int)$row['id'];
@@ -1599,7 +1854,11 @@ function events_save_signup($event_id, $user_id, array $role_days, array $costum
     global $db;
 
     $event_id = (int)$event_id;
-    $user_id = (int)$user_id;
+    $member = events_signup_member($user_id);
+    if(!$member)
+    {
+        return false;
+    }
     $lock = events_signup_lock($event_id);
 
     if(!events_acquire_lock($lock))
@@ -1608,19 +1867,19 @@ function events_save_signup($event_id, $user_id, array $role_days, array $costum
     }
 
     // Straight from the table: events_is_excluded() caches for the request, and what it
-    // cached was read before the lock.
-    if(!empty($role_days) && $db->fetch_field($db->simple_select("event_plugin_event_exclusions", "COUNT(*) AS excluded",
-        "event_id = " . $event_id . " AND user_id = " . $user_id), 'excluded'))
+    // cached was read before the lock. Exclusions are this board's members only.
+    if(!empty($role_days) && $member['host'] === '' && $db->fetch_field($db->simple_select("event_plugin_event_exclusions", "COUNT(*) AS excluded",
+        "event_id = " . $event_id . " AND user_id = " . $member['uid']), 'excluded'))
     {
         events_release_lock($lock);
         return 'excluded';
     }
 
-    events_write_signup($event_id, $user_id, $role_days, $costumes);
+    events_write_signup($event_id, $member['key'], $role_days, $costumes);
     $moves = events_rebalance_waitlist($event_id);
     events_release_lock($lock);
 
-    events_send_waitlist_pms($event_id, $moves, null, $user_id);
+    events_send_waitlist_pms($event_id, $moves, null, $member['key']);
 
     return true;
 }
@@ -1647,9 +1906,13 @@ function events_write_signup($event_id, $user_id, array $role_days, array $costu
     global $db;
 
     $event_id = (int)$event_id;
-    $user_id = (int)$user_id;
+    $member = events_signup_member($user_id);
+    if(!$member)
+    {
+        return;
+    }
     $event = events_get_event($event_id);
-    $existing = events_get_user_signup($event_id, $user_id);
+    $existing = events_get_user_signup($event_id, $member['key']);
     $queues = events_signup_queues($event_id);
     $now = $db->escape_string(events_date('Y-m-d H:i:s'));
 
@@ -1695,11 +1958,12 @@ function events_write_signup($event_id, $user_id, array $role_days, array $costu
             $held_days = array();
 
             // An event with no days has no claims to carry the place, so the row does.
-            $place = events_place_status($event, $role, 0, $user_id, $queues);
+            $place = events_place_status($event, $role, 0, $member['key'], $queues);
 
             $rsvp_id = (int)$db->insert_query("event_plugin_rsvps", array(
-                'event_id'  => $event_id,
-                'user_id'   => $user_id,
+                'event_id'    => $event_id,
+                'user_id'     => $member['uid'],
+                'source_host' => $db->escape_string($member['host']),
                 'role'      => $db->escape_string($role),
                 'rsvp_date' => $now,
                 'status'    => $place['status'],
@@ -1708,7 +1972,7 @@ function events_write_signup($event_id, $user_id, array $role_days, array $costu
 
         foreach(array_diff($day_ids, $held_days) as $day_id)
         {
-            $place = events_place_status($event, $role, $day_id, $user_id, $queues);
+            $place = events_place_status($event, $role, $day_id, $member['key'], $queues);
 
             $db->insert_query("event_plugin_rsvp_days", array(
                 'rsvp_id'      => $rsvp_id,
@@ -1771,7 +2035,7 @@ function events_signup_queues($event_id)
     $queues = array_fill_keys(events_rsvp_roles(), array());
 
     $query = $db->query("
-        SELECT r.id AS rsvp_id, r.user_id, r.role, d.event_day_id, d.status, d.claimed_at
+        SELECT r.id AS rsvp_id, r.user_id, r.source_host, r.role, d.event_day_id, d.status, d.claimed_at
         FROM " . TABLE_PREFIX . "event_plugin_rsvps r
         INNER JOIN " . TABLE_PREFIX . "event_plugin_rsvp_days d ON d.rsvp_id = r.id
         WHERE r.event_id = " . $event_id . "
@@ -1782,13 +2046,15 @@ function events_signup_queues($event_id)
         $queues[events_rsvp_role($row['role'])][(int)$row['event_day_id']][] = array(
             'rsvp_id'    => (int)$row['rsvp_id'],
             'uid'        => (int)$row['user_id'],
+            'host'       => $row['source_host'],
+            'member'     => events_member_key($row['source_host'], $row['user_id']),
             'status'     => $row['status'],
             'claimed_at' => $row['claimed_at'],
         );
     }
 
     $query = $db->query("
-        SELECT r.id AS rsvp_id, r.user_id, r.role, r.status, r.rsvp_date
+        SELECT r.id AS rsvp_id, r.user_id, r.source_host, r.role, r.status, r.rsvp_date
         FROM " . TABLE_PREFIX . "event_plugin_rsvps r
         WHERE r.event_id = " . $event_id . "
           AND NOT EXISTS (SELECT 1 FROM " . TABLE_PREFIX . "event_plugin_rsvp_days d WHERE d.rsvp_id = r.id)
@@ -1799,6 +2065,8 @@ function events_signup_queues($event_id)
         $queues[events_rsvp_role($row['role'])][0][] = array(
             'rsvp_id'    => (int)$row['rsvp_id'],
             'uid'        => (int)$row['user_id'],
+            'host'       => $row['source_host'],
+            'member'     => events_member_key($row['source_host'], $row['user_id']),
             'status'     => $row['status'],
             'claimed_at' => $row['rsvp_date'],
         );
@@ -1830,6 +2098,7 @@ function events_place_status(array $event, $role, $day_id, $user_id, $queues = n
 
     $role = events_rsvp_role($role);
     $queue = isset($queues[$role][(int)$day_id]) ? $queues[$role][(int)$day_id] : array();
+    $key = events_member_key_of($user_id);
 
     $waiting = 0;
     foreach($queue as $claim)
@@ -1839,7 +2108,7 @@ function events_place_status(array $event, $role, $day_id, $user_id, $queues = n
             $waiting++;
         }
 
-        if($claim['uid'] === (int)$user_id)
+        if($claim['member'] === $key)
         {
             return $claim['status'] === 'waitlisted'
                 ? array('status' => 'waitlisted', 'position' => $waiting, 'held' => true)
@@ -1932,7 +2201,12 @@ function events_full_roles(array $event, $queues = null)
  */
 function events_waitlist_moves(array $event, $caps = null, array $ignore = array())
 {
-    $ignore_uids = isset($ignore['uids']) ? array_map('intval', $ignore['uids']) : array();
+    // Members to leave out, by key - or by uid, for this board's.
+    $ignore_members = isset($ignore['members']) ? $ignore['members'] : array();
+    foreach(isset($ignore['uids']) ? $ignore['uids'] : array() as $uid)
+    {
+        $ignore_members[] = events_member_key('', $uid);
+    }
     $ignore_days = isset($ignore['days']) ? array_map('intval', $ignore['days']) : array();
 
     $moves = array();
@@ -1950,7 +2224,7 @@ function events_waitlist_moves(array $event, $caps = null, array $ignore = array
             $position = 0;
             foreach($queue as $claim)
             {
-                if(in_array($claim['uid'], $ignore_uids, true))
+                if(in_array($claim['member'], $ignore_members, true))
                 {
                     continue;
                 }
@@ -1963,6 +2237,8 @@ function events_waitlist_moves(array $event, $caps = null, array $ignore = array
                     $moves[] = array(
                         'rsvp_id' => $claim['rsvp_id'],
                         'uid'     => $claim['uid'],
+                        'host'    => $claim['host'],
+                        'member'  => $claim['member'],
                         'role'    => $role,
                         'day_id'  => (int)$day_id,
                         'status'  => $status,
@@ -1997,8 +2273,20 @@ function events_rebalance_waitlist($event_id)
         return array();
     }
 
+    // Another board's event with full signups has its queue settled there, and only its
+    // outcome comes here (events_connect_mirror.php): deciding it again here would move
+    // members this board does not own the places of.
+    if(!empty($event['connect_mirror_id']))
+    {
+        require_once MYBB_ROOT . "inc/plugins/events/inc/events_connect.php";
+        if(events_connect_is_full_mirror($event))
+        {
+            return array();
+        }
+    }
+
     $moves = array();
-    if(events_strtotime($event['end_date']) > TIME_NOW)
+    if(!events_has_ended($event))
     {
         $moves = events_waitlist_moves($event);
     }
@@ -2025,6 +2313,15 @@ function events_rebalance_waitlist($event_id)
           AND EXISTS (SELECT 1 FROM " . TABLE_PREFIX . "event_plugin_rsvp_days d2 WHERE d2.rsvp_id = r.id)
     ");
 
+    // Every write to an event's signups ends here, so this is where the boards it is
+    // published to with full signups are sent who is going now. Under the same lock as
+    // the write, so the revision it is sent with is in the order the writes were.
+    if(empty($event['connect_mirror_id']))
+    {
+        require_once MYBB_ROOT . "inc/plugins/events/inc/events_connect_signups.php";
+        events_connect_roster_changed($event);
+    }
+
     return $moves;
 }
 
@@ -2039,14 +2336,14 @@ function events_group_waitlist_moves(array $moves)
     $members = array();
     foreach($moves as $move)
     {
-        $uid = (int)$move['uid'];
-        if(!isset($members[$uid]))
+        $key = $move['member'];
+        if(!isset($members[$key]))
         {
-            $members[$uid] = array('promoted' => array(), 'demoted' => array());
+            $members[$key] = array('uid' => (int)$move['uid'], 'host' => $move['host'], 'promoted' => array(), 'demoted' => array());
         }
 
         $kind = $move['status'] === 'attending' ? 'promoted' : 'demoted';
-        $members[$uid][$kind][$move['role']][] = (int)$move['day_id'];
+        $members[$key][$kind][$move['role']][] = (int)$move['day_id'];
     }
 
     return $members;
@@ -2106,10 +2403,22 @@ function events_send_waitlist_pms($event_id, array $moves, $from_uid = null, $sk
 
     $title = events_escape_bbcode($event['title']);
 
-    foreach(events_group_waitlist_moves($moves) as $uid => $member)
+    $skip = $skip_uid ? events_member_key_of($skip_uid) : '';
+
+    foreach(events_group_waitlist_moves($moves) as $key => $member)
     {
-        if($uid === (int)$skip_uid || $uid === (int)$from_uid)
+        $uid = $member['uid'];
+        if($key === $skip || ($member['host'] === '' && $uid === (int)$from_uid))
         {
+            continue;
+        }
+
+        // A member of another board is told by their own board, which knows how to reach
+        // them (events_connect_signups.php).
+        if($member['host'] !== '')
+        {
+            require_once MYBB_ROOT . "inc/plugins/events/inc/events_connect_signups.php";
+            events_connect_notice_moves($event, $member, $day_labels);
             continue;
         }
 
@@ -2303,11 +2612,33 @@ function events_delete_member_data(array $user_ids)
 
     $rsvp_ids = array();
     $event_ids = array();
-    $query = $db->simple_select("event_plugin_rsvps", "id, event_id", "user_id IN (" . $uids . ")");
+    $held = array();
+    $query = $db->simple_select("event_plugin_rsvps", "id, event_id, user_id", "source_host = '' AND user_id IN (" . $uids . ")");
     while($row = $db->fetch_array($query))
     {
         $rsvp_ids[] = (int)$row['id'];
         $event_ids[(int)$row['event_id']] = true;
+        $held[(int)$row['event_id']][(int)$row['user_id']] = true;
+    }
+
+    // A signup to another board's event with full signups is a signup there too, so that
+    // board is told to take it off its list (events_connect_signups.php).
+    foreach($held as $event_id => $members)
+    {
+        $event = events_get_event($event_id);
+        // Not one that has happened: they trooped it, and the board that ran it counts
+        // their attendance from that signup.
+        if($event && !empty($event['connect_mirror_id']) && !events_has_ended($event))
+        {
+            require_once MYBB_ROOT . "inc/plugins/events/inc/events_connect_signups.php";
+            if(events_connect_is_full_mirror($event))
+            {
+                foreach(array_keys($members) as $uid)
+                {
+                    events_connect_queue_withdrawal($event, $uid);
+                }
+            }
+        }
     }
 
     if(!empty($rsvp_ids))
@@ -2339,6 +2670,11 @@ function events_delete_member_data(array $user_ids)
     if($db->table_exists("event_plugin_feed_tokens"))
     {
         $db->delete_query("event_plugin_feed_tokens", "user_id IN (" . $uids . ")");
+    }
+
+    if($db->table_exists("event_plugin_connect_mirror_members"))
+    {
+        $db->delete_query("event_plugin_connect_mirror_members", "user_id IN (" . $uids . ")");
     }
 
     // Their troop attendance stays. It is the record of troops that happened, and the
@@ -2431,6 +2767,29 @@ function events_check_prerequisites($event, $user_id = null, $roles = 'trooper')
         return array();
     }
 
+    $missing = array();
+    foreach(events_required_prerequisites($event, $roles) as $field)
+    {
+        if(trim(events_get_user_field($user['uid'], $field)) === '')
+        {
+            $missing[$field] = true;
+        }
+    }
+
+    return $missing;
+}
+
+/**
+ * The profile fields an event asks of somebody signing up to it in these roles - of a
+ * member of this board, from their profile, and of a member of another board, from what
+ * their board sends with the signup (events_connect_signups.php).
+ *
+ * @param array $event
+ * @param string|array $roles
+ * @return array Field names, in the order they are asked for
+ */
+function events_required_prerequisites(array $event, $roles)
+{
     // An empty set is a signup with no days on it yet, not a trooper: filter the blanks
     // out before normalising, or events_rsvp_role() would turn '' into 'trooper'.
     $roles = array_map('events_rsvp_role', array_filter((array)$roles, 'strlen'));
@@ -2457,22 +2816,17 @@ function events_check_prerequisites($event, $user_id = null, $roles = 'trooper')
         $required[] = 'wwcc';
     }
 
-    $missing = array();
+    // A field that has not been mapped to a profile field cannot be required.
+    $mapped = array();
     foreach($required as $field)
     {
-        // A field that has not been mapped to a profile field cannot be required.
-        if(!events_get_setting($field . '_field'))
+        if(events_get_setting($field . '_field'))
         {
-            continue;
-        }
-
-        if(trim(events_get_user_field($user['uid'], $field)) === '')
-        {
-            $missing[$field] = true;
+            $mapped[] = $field;
         }
     }
 
-    return $missing;
+    return $mapped;
 }
 
 /**
@@ -2627,14 +2981,22 @@ function events_get_attendees($event_id, array $filters = array())
     // Ties within the second go by the claim, as the queue itself does (events_signup_queues()).
     $queued_id = "(SELECT MIN(q.id) FROM " . TABLE_PREFIX . "event_plugin_rsvp_days q"
         . " WHERE q.rsvp_id = r.id AND q.status = '" . $status . "'" . ($day_id ? " AND q.event_day_id = " . $day_id : "") . ")";
-    $order = $status === 'waitlisted' ? "queued_at ASC, " . $queued_id . " ASC, r.id ASC" : "u.username ASC";
+    $order = $status === 'waitlisted' ? "queued_at ASC, " . $queued_id . " ASC, r.id ASC" : "COALESCE(u.username, cm.username) ASC";
 
+    // A member of this board is a user here; a member of another board who signed up
+    // through Garrison Connect is what that board told this one about them. A signup that
+    // is neither - a member since deleted - is left off, as it always was.
     $query = $db->query("
-        SELECT r.id, r.user_id, r.role, r.rsvp_date, {$queued_at} AS queued_at, u.username, u.usergroup, u.additionalgroups, uf.*
+        SELECT r.id, r.user_id, r.source_host, r.role, r.rsvp_date, {$queued_at} AS queued_at,
+               u.username, u.usergroup, u.additionalgroups, uf.*,
+               cm.source_uid AS cm_uid, cm.username AS cm_username, cm.unit_name AS cm_unit_name,
+               cm.preferred_name AS cm_preferred_name, cm.legion_id AS cm_legion_id, cm.mobile AS cm_mobile,
+               cm.emergency_contact AS cm_emergency_contact, cm.wwcc AS cm_wwcc
         FROM " . TABLE_PREFIX . "event_plugin_rsvps r
-        INNER JOIN " . TABLE_PREFIX . "users u ON r.user_id = u.uid
-        LEFT JOIN " . TABLE_PREFIX . "userfields uf ON u.uid = uf.ufid
-        WHERE {$where}
+        LEFT JOIN " . TABLE_PREFIX . "users u ON r.source_host = '' AND r.user_id = u.uid
+        LEFT JOIN " . TABLE_PREFIX . "userfields uf ON r.source_host = '' AND u.uid = uf.ufid
+        LEFT JOIN " . TABLE_PREFIX . "event_plugin_connect_members cm ON r.source_host != '' AND cm.source_host = r.source_host AND cm.source_uid = r.user_id
+        WHERE {$where} AND (u.uid IS NOT NULL OR cm.source_uid IS NOT NULL)
         ORDER BY {$order}
     ");
 
@@ -2687,13 +3049,26 @@ function events_get_attendees($event_id, array $filters = array())
     $attendees = array();
     foreach($rows as $rsvp_id => $row)
     {
+        $remote = $row['source_host'] !== '';
+        $username = $remote ? (string)$row['cm_username'] : (string)$row['username'];
+        $unit = $remote ? (string)$row['cm_unit_name'] : '';
+
         $attendee = array(
             'rsvp_id'           => $rsvp_id,
             'uid'               => (int)$row['user_id'],
+            // Which board the member is on, '' for this one, and the two as one key: the
+            // uid alone does not say who somebody is (events_member_key()).
+            'host'              => $row['source_host'],
+            'member'            => events_member_key($row['source_host'], $row['user_id']),
+            'is_connect'        => $remote,
+            'unit'              => $unit,
             'role'              => $row['role'],
-            'username'          => $row['username'],
-            'usergroup'         => (int)$row['usergroup'],
-            'additionalgroups'  => $row['additionalgroups'],
+            'username'          => $username,
+            // How they are named on this board: their own name for a member here, their
+            // garrison's name first for a member of another ("Redback Garrison: casey").
+            'display_name'      => $remote ? $unit . ': ' . $username : $username,
+            'usergroup'         => $remote ? 0 : (int)$row['usergroup'],
+            'additionalgroups'  => $remote ? '' : $row['additionalgroups'],
             'rsvp_date'         => $row['rsvp_date'],
             'queued_at'         => $row['queued_at'],
             'status'            => $status,
@@ -2703,7 +3078,14 @@ function events_get_attendees($event_id, array $filters = array())
 
         foreach($field_columns as $field => $column)
         {
-            $attendee[$field] = ($column !== null && isset($row[$column])) ? (string)$row[$column] : '';
+            if($remote)
+            {
+                $attendee[$field] = (string)$row['cm_' . $field];
+            }
+            else
+            {
+                $attendee[$field] = ($column !== null && isset($row[$column])) ? (string)$row[$column] : '';
+            }
         }
 
         $attendees[] = $attendee;
@@ -2910,7 +3292,10 @@ function events_format_when($date)
  */
 function events_has_ended($event)
 {
-    return !empty($event) && events_strtotime($event['end_date']) < TIME_NOW;
+    return !empty($event) && events_in_event_timezone($event, function() use ($event)
+    {
+        return events_strtotime($event['end_date']) < TIME_NOW;
+    });
 }
 
 /**
@@ -2953,8 +3338,10 @@ function events_get_troop_report($event_id)
  */
 function events_needs_troop_report($event)
 {
-    // A social event has no report to wait on.
-    if(empty($event) || events_is_social($event) || $event['status'] !== 'live' || !events_has_ended($event))
+    // A social event has no report to wait on, and nor, here, does another board's event
+    // with full signups: it is reported on the board that runs it.
+    if(empty($event) || events_is_social($event) || $event['status'] !== 'live' || !events_has_ended($event)
+        || events_is_full_mirror_event($event))
     {
         return false;
     }
@@ -2982,7 +3369,7 @@ function events_needs_troop_report($event)
  */
 function events_can_create_troop_report($event, $user_id = null)
 {
-    if(events_is_social($event) || !events_has_ended($event))
+    if(events_is_social($event) || !events_has_ended($event) || events_is_full_mirror_event($event))
     {
         return false;
     }
@@ -3029,4 +3416,23 @@ function events_log_action($action, array $data)
         'action'    => $db->escape_string($action),
         'data'      => $db->escape_string(my_serialize(array_values(array_map('strval', $data)))),
     ));
+}
+
+/**
+ * The address of one of the plugin's files in jscripts/events/, stamped with when it last
+ * changed.
+ *
+ * They are served under the same name from one version to the next, so without the stamp
+ * a browser holding the old copy keeps using it after an upgrade: a page laid out for the
+ * new stylesheet and drawn with the old one.
+ *
+ * @param string $base 'jscripts/events/' on the front end, '../jscripts/events/' in the ACP
+ * @param string $file
+ * @return string
+ */
+function events_asset_href($base, $file)
+{
+    $modified = @filemtime(MYBB_ROOT . 'jscripts/events/' . $file);
+
+    return $base . $file . ($modified ? '?ver=' . $modified : '');
 }

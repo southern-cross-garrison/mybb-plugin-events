@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Page, request } from '@playwright/test';
-import { ADMIN, AUTH_DIR, BASE_URL, FIXTURE_PASSWORD } from './config';
+import { ADMIN, FIXTURE_PASSWORD } from './config';
+import { currentBoard } from './boards';
 
 /**
  * Logins are performed once per user in global setup and replayed as cookies, so
@@ -10,6 +11,9 @@ import { ADMIN, AUTH_DIR, BASE_URL, FIXTURE_PASSWORD } from './config';
 
 export type FixtureUser =
 	'admin' | 'gec' | 'trooper1' | 'trooper2' | 'newbie' | 'nowwcc' | 'wrangler' | 'excluded';
+
+/** A fixture user on any board: the Garrison Connect boards' carry a prefix (boards.ts). */
+export type BoardUser = FixtureUser | `b_${FixtureUser}` | `c_${FixtureUser}`;
 
 export const ALL_USERS: FixtureUser[] = [
 	'admin',
@@ -22,10 +26,10 @@ export const ALL_USERS: FixtureUser[] = [
 	'excluded',
 ];
 
-const statePath = (username: string) => path.join(AUTH_DIR, `${username}.json`);
+const statePath = (username: string) => path.join(currentBoard().authDir, `${username}.json`);
 
 function passwordFor(username: string): string {
-	return username === ADMIN.username ? ADMIN.password : FIXTURE_PASSWORD;
+	return username === `${currentBoard().userPrefix}${ADMIN.username}` ? ADMIN.password : FIXTURE_PASSWORD;
 }
 
 /**
@@ -35,7 +39,7 @@ function passwordFor(username: string): string {
  * page, so the key is scraped before posting.
  */
 export async function captureLoginState(username: string): Promise<void> {
-	const context = await request.newContext({ baseURL: BASE_URL });
+	const context = await request.newContext({ baseURL: currentBoard().baseURL });
 
 	const loginPage = await context.get('/member.php?action=login');
 	const html = await loginPage.text();
@@ -64,17 +68,19 @@ export async function captureLoginState(username: string): Promise<void> {
 	}
 
 	const state = await context.storageState();
-	if (!state.cookies.some((cookie) => cookie.name === 'mybbuser')) {
+	// A board with a cookie prefix (the Garrison Connect boards, so two on localhost keep
+	// their sessions apart) sets b_mybbuser rather than mybbuser.
+	if (!state.cookies.some((cookie) => cookie.name === `${currentBoard().userPrefix}mybbuser`)) {
 		throw new Error(`Login for ${username} did not produce a mybbuser cookie`);
 	}
 
-	fs.mkdirSync(AUTH_DIR, { recursive: true });
+	fs.mkdirSync(currentBoard().authDir, { recursive: true });
 	fs.writeFileSync(statePath(username), JSON.stringify(state, null, 2));
 	await context.dispose();
 }
 
 /** Swap the browser context over to a fixture user. */
-export async function loginAs(page: Page, username: FixtureUser): Promise<void> {
+export async function loginAs(page: Page, username: BoardUser): Promise<void> {
 	const file = statePath(username);
 	if (!fs.existsSync(file)) {
 		throw new Error(`No cached login for ${username}; global setup did not run`);
@@ -96,7 +102,7 @@ export async function logout(page: Page): Promise<void> {
  * Authenticate against the Admin CP, which keeps its own session separate from the
  * front end. Safe to call when already authenticated.
  */
-export async function loginToAdminCp(page: Page, username: FixtureUser = 'admin'): Promise<void> {
+export async function loginToAdminCp(page: Page, username: BoardUser = 'admin'): Promise<void> {
 	await loginAs(page, username);
 	await page.goto('/admin/index.php');
 

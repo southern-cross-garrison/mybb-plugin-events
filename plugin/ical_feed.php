@@ -49,7 +49,7 @@ $user_id = (int)$user['uid'];
 $since = events_strtotime(EVENTS_FEED_HISTORY, TIME_NOW);
 
 $query = $db->simple_select("event_plugin_rsvps", "DISTINCT event_id",
-    "user_id = " . $user_id . " AND status = 'attending'");
+    "source_host = '' AND user_id = " . $user_id . " AND status = 'attending'");
 
 $events = array();
 while($row = $db->fetch_array($query))

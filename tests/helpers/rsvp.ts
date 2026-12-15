@@ -31,6 +31,8 @@ export interface SignupOptions {
 	role?: SignupRole;
 	/** Called on the confirm step, before it is confirmed, for a test asserting on it. */
 	beforeConfirm?: (page: Page) => Promise<void>;
+	/** Stop once Confirm is clicked, for a test expecting the signup to be refused. */
+	refused?: boolean;
 }
 
 /**
@@ -88,6 +90,10 @@ export async function signUpThroughWizard(
 	await options.beforeConfirm?.(page);
 
 	await page.locator('#rsvp_submit').click();
+	if (options.refused) {
+		await page.waitForLoadState('domcontentloaded');
+		return;
+	}
 	await expect(page.locator('#rsvp_success_message')).toBeVisible();
 }
 

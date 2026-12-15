@@ -10,10 +10,21 @@
 
 [ -d "$FORUM_DIR" ] || die "test-forum/ not found - run scripts/bootstrap.sh first"
 
-for owned in inc/plugins/events jscripts/events admin/modules/events; do
-    mkdir -p "$FORUM_DIR/$owned"
-    rsync -a --delete "$REPO_ROOT/plugin/$owned/" "$FORUM_DIR/$owned/"
-done
-rsync -a "$REPO_ROOT/plugin/" "$FORUM_DIR/"
+deploy_to() {
+    local forum="$1"
+    for owned in inc/plugins/events jscripts/events admin/modules/events; do
+        mkdir -p "$forum/$owned"
+        rsync -a --delete "$REPO_ROOT/plugin/$owned/" "$forum/$owned/"
+    done
+    rsync -a "$REPO_ROOT/plugin/" "$forum/"
+    log "Plugin deployed to ${forum}"
+}
 
-log "Plugin deployed to ${FORUM_DIR}"
+deploy_to "$FORUM_DIR"
+
+# And to the Garrison Connect suite's other boards, where scripts/connect-env.sh has made
+# them, so every board a test links together runs the same plugin.
+for board in $CONNECT_BOARDS; do
+    dir="$(connect_forum_dir "$board")"
+    [ -f "$dir/inc/config.php" ] && deploy_to "$dir"
+done

@@ -49,6 +49,18 @@ RUN apt-get update && apt-get install -y --no-install-recommends build-essential
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
+# Certificates for the Garrison Connect suite, which has test boards call each other over
+# HTTPS checked against the system trust store (see docker/test-certs.sh). Minted before
+# libfaketime is preloaded, and backdated so they are valid under any clock the suite
+# sets. Only the test CA is added to the store; the untrusted one never is.
+COPY docker/test-certs.sh /usr/local/bin/connect-test-certs
+COPY docker/connect-ssl.conf /etc/apache2/sites-available/connect-ssl.conf
+RUN sh /usr/local/bin/connect-test-certs /etc/connect-certs \
+    && cp /etc/connect-certs/ca.pem /usr/local/share/ca-certificates/garrison-connect-test-ca.crt \
+    && update-ca-certificates \
+    && a2enmod ssl \
+    && a2ensite connect-ssl
+
 ENV LD_PRELOAD=/usr/local/lib/libfaketime.so.1 \
     FAKETIME_TIMESTAMP_FILE=/faketime/faketime.rc \
     FAKETIME_NO_CACHE=1 \
@@ -62,5 +74,5 @@ RUN a2enmod rewrite \
 COPY docker/php.ini /usr/local/etc/php/conf.d/zz-mybb.ini
 
 WORKDIR /var/www/html
-EXPOSE 80
+EXPOSE 80 443
 CMD ["apache2-foreground"]

@@ -48,6 +48,12 @@ if($is_edit)
     {
         error_no_permission();
     }
+
+    // Another board's event, published here: only that board can change it.
+    if(events_connect_is_mirror($event))
+    {
+        error(htmlspecialchars_uni(events_connect_mirror_refusal($event)));
+    }
 }
 elseif(!events_is_gec())
 {
@@ -343,6 +349,35 @@ $manage_exclusions = events_form_field(
     )),
     'Start typing a username and pick from the list. These members cannot see the event, and any signup they already have is withdrawn.'
 );
+
+// ---------------------------------------------------------------------------
+// Garrison Connect
+//
+// Whether the event goes to each connected board - the same setting as the Send column on
+// the connection's page in the Admin CP. Two template rows, built here for the same reason
+// as the days section: there is nothing to show on a board with no connections.
+// ---------------------------------------------------------------------------
+$manage_connect = '';
+$connect_peers = events_event_connect_peers();
+if($connect_peers)
+{
+    $connect_fields = '';
+    foreach($connect_peers as $peer_id => $peer)
+    {
+        $field_id = 'event_form_connect_send_' . (int)$peer_id;
+        $note = events_event_connect_send_note($is_edit ? $event_id : 0, $peer_id);
+        $connect_fields .= events_form_field(
+            $field_id,
+            $peer['unit_name'],
+            events_form_select('connect_send[' . (int)$peer_id . ']', $field_id, events_event_connect_send_options($peer),
+                isset($values['connect_send'][$peer_id]) ? $values['connect_send'][$peer_id] : 'auto', $note !== ''),
+            $note
+        );
+    }
+
+    $manage_connect = '<tr><td class="tcat"><strong>Garrison Connect</strong></td></tr>'
+        . '<tr><td class="trow1">' . $connect_fields . '</td></tr>';
+}
 
 // The calendar's stylesheet and library, and the tag field's and the preview's
 // stylesheets, loaded relative to the web root this page is served from. events.css

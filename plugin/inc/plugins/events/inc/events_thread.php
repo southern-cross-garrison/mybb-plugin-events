@@ -27,6 +27,7 @@ if(!defined("IN_MYBB"))
 
 require_once MYBB_ROOT . "inc/plugins/events/inc/events_functions.php";
 require_once MYBB_ROOT . "inc/plugins/events/inc/events_render.php";
+require_once MYBB_ROOT . "inc/plugins/events/inc/events_connect.php";
 
 /**
  * The configured region => forum id map.
@@ -225,7 +226,11 @@ function events_event_post_content(array $event)
     // (events_valid_signup_url()) to hold no bracket that could end the url tag early, and
     // any that got past that some other way are encoded, which a browser reads the same.
     $unit = events_event_unit($event);
-    if($unit !== null)
+    if($unit !== null && $unit['mode'] === 'full')
+    {
+        $content .= "[b]This event is run by " . events_escape_bbcode($unit['unit']) . ".[/b]\n\n";
+    }
+    elseif($unit !== null)
     {
         $content .= "[b]This event is run by " . events_escape_bbcode($unit['unit']) . ". Signing up here doesn't sign you up with them";
         $content .= $unit['signup_url'] !== ''
@@ -233,13 +238,16 @@ function events_event_post_content(array $event)
             : ".[/b]\n\n";
     }
 
+    $zone_label = events_event_timezone_label($event);
+    $zone_suffix = $zone_label !== '' ? " (" . $zone_label . ")" : '';
+
     $content .= "[b]When:[/b] " . events_format_date($event['start_date']);
     $end = events_format_date($event['end_date']);
     if($end !== '')
     {
         $content .= " to " . $end;
     }
-    $content .= "\n";
+    $content .= $zone_suffix . "\n";
 
     $types = events_event_types();
     $content .= "[b]Type:[/b] " . $types[events_event_type($event)] . "\n";
@@ -276,7 +284,7 @@ function events_event_post_content(array $event)
     $cutoff = events_format_date($event['signup_cutoff']);
     if($cutoff !== '')
     {
-        $content .= "[b]Signups close:[/b] " . $cutoff . "\n";
+        $content .= "[b]Signups close:[/b] " . $cutoff . $zone_suffix . "\n";
     }
 
     // The maximums are part of what the event is: a reader deciding whether to bother
@@ -425,7 +433,7 @@ function events_write_event_thread($event_id, &$error = null, array $former_foru
 
     if($thread)
     {
-        $post = $db->fetch_array($db->simple_select("posts", "pid, uid", "pid = " . (int)$thread['firstpost']));
+        $post = $db->fetch_array($db->simple_select("posts", "pid, uid, username", "pid = " . (int)$thread['firstpost']));
         if(!$post)
         {
             $error = "The event's announcement thread has no first post to update.";
@@ -457,6 +465,9 @@ function events_write_event_thread($event_id, &$error = null, array $former_foru
         $handler->set_data(array(
             'pid'      => (int)$post['pid'],
             'uid'      => (int)$post['uid'],
+            // A post with no account behind it - another board's event, announced under
+            // its garrison's name - is checked against the name it was posted under.
+            'username' => $post['username'],
             'subject'  => $event['title'],
             'message'  => $content,
             'edit_uid' => (int)$mybb->user['uid'],
@@ -483,11 +494,19 @@ function events_write_event_thread($event_id, &$error = null, array $former_foru
     }
 
     // The coordinator owns the event, so the announcement is posted as them rather than
-    // as whichever admin happened to save it.
-    $author = events_get_user($event['gec_user_id']);
-    if(empty($author['uid']))
+    // as whichever admin happened to save it. Another board's event has no coordinator
+    // here, and arrives with nobody logged in: it is posted under that garrison's name.
+    if(events_connect_is_mirror($event))
     {
-        $author = $mybb->user;
+        $author = events_connect_mirror_author($event);
+    }
+    else
+    {
+        $author = events_get_user($event['gec_user_id']);
+        if(empty($author['uid']))
+        {
+            $author = $mybb->user;
+        }
     }
 
     $handler = new PostDataHandler("insert");

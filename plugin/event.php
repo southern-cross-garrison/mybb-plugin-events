@@ -72,10 +72,12 @@ if($action === 'attendance')
     // One line per person rather than per role. Somebody trooping the Saturday and
     // wrangling the Sunday is one human to tick off on the day, and it is their day list
     // that says which way round - two rows would mean two ticks for one person.
+    // Merged by member rather than uid: a member of another board, signed up through
+    // Garrison Connect, can share a uid with somebody here.
     $attendees = array();
     foreach($signups as $signup_row)
     {
-        $uid = (int)$signup_row['uid'];
+        $uid = $signup_row['member'];
 
         if(!isset($attendees[$uid]))
         {
@@ -222,21 +224,21 @@ if($action === 'attendance')
             // One <tbody> per attendee, so the pair of rows is a thing the stylesheet can
             // band, rule off and keep on one page - none of which is sayable about two
             // sibling <tr>s that only happen to be next to each other.
-            $attendees_rows .= '<tbody class="attendee_group' . ($waitlisted ? ' attendee_group_waitlisted' : '') . '" data-uid="' . $attendee['uid'] . '">';
+            $attendees_rows .= '<tbody class="attendee_group' . ($waitlisted ? ' attendee_group_waitlisted' : '') . '"' . events_attendee_data_attributes($attendee) . '>';
 
-            $attendees_rows .= '<tr class="attendee_row" data-uid="' . $attendee['uid'] . '">';
+            $attendees_rows .= '<tr class="attendee_row"' . events_attendee_data_attributes($attendee) . '>';
             // A real checkbox rather than a drawn box, so a coordinator can tick people off on
             // screen and print the sheet with those ticks already on it - the print comes off
             // the live page, so its state goes with it. It spans both rows for the same reason
             // the number does: one person, one tick.
             $attendees_rows .= '<td class="attendee_num" rowspan="2">' . ($waitlisted ? 'W' : '') . $position . '</td>';
             $attendees_rows .= '<td class="attendee_preferred_name">' . htmlspecialchars_uni($attendee['preferred_name']) . '</td>';
-            $attendees_rows .= '<td class="attendee_username">' . htmlspecialchars_uni($attendee['username']) . '</td>';
+            $attendees_rows .= '<td class="attendee_username">' . htmlspecialchars_uni($attendee['display_name']) . '</td>';
             // The point of contact is the one person on the sheet somebody on the day will come
             // looking for, so that is what their role says rather than which hat they signed up
             // in. Only attendees are on the sheet at all, so a contact who has withdrawn simply
             // is not here to be labelled.
-            $attendee_role = ((int)$attendee['uid'] === (int)$event['poc_user_id'] && !$waitlisted)
+            $attendee_role = (!$attendee['is_connect'] && (int)$attendee['uid'] === (int)$event['poc_user_id'] && !$waitlisted)
                 ? 'Point of Contact'
                 : implode(' / ', array_map('events_role_label', array_unique($attendee['roles'])));
             if($waitlisted)
@@ -284,7 +286,7 @@ if($action === 'attendance')
 
             $attendees_rows .= '<td class="attendee_attended" rowspan="2">'
                 . '<input type="checkbox" class="attendee_tick" aria-label="Attended: '
-                . htmlspecialchars_uni($attendee['username']) . '" /></td>';
+                . htmlspecialchars_uni($attendee['display_name']) . '" /></td>';
             $attendees_rows .= '</tr>';
 
             // The contact half, laid over the identity row's columns - the spans are the ones
@@ -382,7 +384,7 @@ if($action === 'attendance')
 
         foreach($waiting as $row)
         {
-            $waitlisted_uids[$row['uid']] = true;
+            $waitlisted_uids[$row['member']] = true;
         }
 
         $heading = 'Waitlist' . ($place && isset($day_rows[$place]) ? ' - ' . events_day_label($day_rows[$place]) : '');
@@ -429,8 +431,10 @@ if($action === 'remove_signup')
         error_no_permission();
     }
 
-    $remove_user = get_user($mybb->get_input('uid', MyBB::INPUT_INT));
-    if(!$remove_user || empty(events_get_user_signup($event_id, (int)$remove_user['uid'])))
+    // A uid for a member of this board, a key for one of another's (Garrison Connect).
+    // Another board's event with full signups is managed on that board.
+    $remove_user = events_connect_is_full_mirror($event) ? null : events_remove_signup_person_from_input($event_id);
+    if(!$remove_user)
     {
         error("That member is not signed up to this event.");
     }
@@ -453,7 +457,7 @@ if($action === 'remove_signup')
 
         if(events_remove_signup_submit($event, $remove_user, $notify, $remove_subject, $remove_message, $remove_errors))
         {
-            redirect(events_event_url($event), htmlspecialchars_uni($remove_user['username']) . " has been removed from the event.");
+            redirect(events_event_url($event), htmlspecialchars_uni($remove_user['display_name']) . " has been removed from the event.");
         }
     }
     else
@@ -462,10 +466,10 @@ if($action === 'remove_signup')
         $remove_message = implode('', events_remove_signup_draft($event, $remove_user, $mybb->user['username']));
     }
 
-    $remove_username = htmlspecialchars_uni($remove_user['username']);
+    $remove_username = htmlspecialchars_uni($remove_user['display_name']);
     $remove_signup_form = events_remove_signup_page_form($event, $remove_user, $remove_subject, $remove_message, $remove_errors);
 
-    add_breadcrumb("Remove " . $remove_username, "event.php?id=" . $event_id . "&amp;action=remove_signup&amp;uid=" . (int)$remove_user['uid']);
+    add_breadcrumb("Remove " . $remove_username, "event.php?id=" . $event_id . "&amp;action=remove_signup&amp;" . events_remove_signup_query($remove_user));
 
     $events_print_header = '';
 

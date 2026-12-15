@@ -18,7 +18,50 @@ services:
     depends_on:
       db:
         condition: service_healthy
-    networks: [mybb]
+    networks:
+      mybb:
+        # The name the other test boards reach this one by over HTTPS, for the Garrison
+        # Connect suite. Covered by the certificate docker/test-certs.sh mints.
+        aliases: [garrison-a.test]
+
+  # Two more boards for the Garrison Connect suite, which links boards to each other.
+  # Started by scripts/connect-env.sh, never by bootstrap.sh: the main suite has no use for
+  # them. Each is a copy of test-forum/ with its own database in the same MariaDB, running
+  # the same image, and reads the same clock file - one clock across every board, or the
+  # signed requests between them would fall outside each other's time window.
+  web-b:
+    image: mybb-events-web:php${PHP_VERSION:-7.4}
+    container_name: mybb-events-web-b
+    profiles: [connect]
+    ports:
+      - '${WEB_B_PORT:-8082}:80'
+    volumes:
+      - ./test-forum-b:/var/www/html
+      - ./.devenv/faketime:/faketime
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      mybb:
+        # untrusted-b.test is served a certificate from a CA no container trusts, and
+        # mismatch-b.test one that does not name it.
+        aliases: [garrison-b.test, untrusted-b.test, mismatch-b.test]
+
+  web-c:
+    image: mybb-events-web:php${PHP_VERSION:-7.4}
+    container_name: mybb-events-web-c
+    profiles: [connect]
+    ports:
+      - '${WEB_C_PORT:-8083}:80'
+    volumes:
+      - ./test-forum-c:/var/www/html
+      - ./.devenv/faketime:/faketime
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      mybb:
+        aliases: [garrison-c.test]
 
   db:
     image: mariadb:10.11

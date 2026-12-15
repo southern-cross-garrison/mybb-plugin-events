@@ -43,6 +43,10 @@ A comprehensive event management plugin for MyBB 1.8 that replaces thread-based 
   post instead
 - **Board Navigation**: Takes over MyBB's Calendar menu item, and only shows the Events
   link to members who can open the events page
+- **Garrison Connect**: Link the board to another garrison's board running the plugin and
+  publish events to each other - as out of territory events that link back, or with full
+  signups, where the other garrison's members sign up from their own board and are
+  credited there when the troop report goes up
 
 ## Installation
 
@@ -785,6 +789,151 @@ The token travels in the query string, as every calendar feed's does, so it appe
 web server's access log. Anyone with access to those logs can read it; treat them
 accordingly.
 
+## Garrison Connect
+
+Garrison Connect links this board to another garrison's board running the plugin, so each
+can publish its events on the other. It is set up on the Admin CP's **Event Management ->
+Garrison Connect** tab, which opens on **This Garrison** (what the board is known by
+elsewhere, changed with **Edit**), then **Requests waiting for you** (answered right there
+with **Approve** or **Reject…**, or opened with **Details**), then **Connections**, which
+also lists the requests this board has made and is waiting on.
+
+### Before connecting
+
+- **Garrison Name.** What the garrison is called on the boards it connects to, and what its
+  members are shown under there ("Southern Cross Garrison: kevin_kevin"). Nothing connects
+  until it is set.
+- **Logo** (optional). Shown with a request this board makes, and on this garrison's
+  events on connected boards, where a region's unit logo would be. Each board keeps a copy
+  of its own, fetched from this board's address, so nobody's browser fetches anything
+  from another garrison's server; a new logo reaches them with the next delivery. A board
+  that turns a request down deletes its copy. PNG, JPEG, GIF, WebP or SVG, up
+  to 1 MB, checked the same way as a region's unit logo. A board receiving an SVG keeps
+  it as a vector but takes out anything that could run a script or fetch another file.
+- **An https board URL.** Boards only talk to each other over HTTPS, checked against the
+  server's own list of trusted certificate authorities - the same check a browser makes.
+  A board whose URL starts with `http://` cannot connect. **Test this board's address** on
+  the tab asks the board to reach itself the way another board would, which is the
+  quickest way to find a server with an out-of-date certificate store.
+- **Outbound HTTPS and cURL.** The server has to be able to call other servers, with PHP's
+  cURL extension.
+- **The clock.** Every message between two boards is stamped, and one more than five
+  minutes off the other board's clock is refused. Servers kept in time by NTP are fine.
+- **Accept Requests** says whether other boards can ask to connect at all. Every request
+  still waits for an administrator. Only one request per domain can be waiting at a time:
+  while `scg.501st.co` is waiting, `skull.501st.co` is told to try again once it has been
+  answered. Each name under a country's own domain (`redback.com.au`, `scg.com.au`) counts
+  as a domain of its own.
+
+### Connecting
+
+1. On one board, **Connect to a Board** asks for the other board's address. It is looked up,
+   and the garrison's name, its address and its plugin version are shown to confirm before
+   the request is sent.
+2. The other board checks the request really came from the board it names, by calling that
+   board back at its own address. Its administrators are sent a PM, and the request waits
+   under **Requests waiting for you**.
+3. An administrator there approves or rejects it. A rejection can carry a note, which the
+   board that asked sees, and can be **permanent**, which puts that board on the
+   **Blocked Boards** list until it is unblocked.
+4. Approved, the two boards are connected. The board that asked is told by PM. If it could
+   not be reached when the request was approved, it collects the answer itself the next
+   time its scheduled task runs, or when **Check now** is pressed.
+
+A board never sends a certificate to prove who it is - anybody can fetch a site's public
+certificate. Each proves its address by answering a call made to it there, over HTTPS the
+calling server verifies, and once connected the two share a secret that signs every
+message after that. A message that is unsigned, signed with the wrong secret, too old, or
+seen before is refused. A certificate's fingerprint is never pinned, since certificates are
+renewed every few months.
+
+### What is sent
+
+Nothing, until it is chosen on the connection's page:
+
+- **Send Automatically** - regions of this board whose events go to the other board as they
+  go live. On a board with no regions it is one box, **All events**.
+- **Your Upcoming Events** - each event can be set to **Always** or **Never** for that
+  board, whatever its region. **Automatic** follows the region. The same choice is on the
+  event form, in both the Admin CP and the front end, under **Garrison Connect**, so an
+  event's coordinator can make it themselves; its **Automatic** option names the regions
+  that board is sent.
+- **Signups** - how this board's events show up there:
+  - **Out of territory**: the event is shown with this garrison's name on it and a link to
+    the event here, which is where to sign up. Signing up there is that board's own list.
+  - **Full**: their members sign up from their own board, as for any of their events, with
+    no account here. An event keeps the mode it was first sent in.
+
+Pending events are never sent, nor are events in a region another unit runs, nor events
+another board published here. An event is sent as it is whenever it changes, and taken
+back if it is deleted, made pending, or stops being sent.
+
+Updates are delivered by the **Garrison Connect** scheduled task, which runs every minute.
+A board that cannot be reached is tried again, less and less often; after a fortnight the
+update is set aside, and the connection's page offers **Retry**. **Send now** delivers what
+is waiting straight away.
+
+### Events from another board
+
+**From** *their garrison* on the connection's page maps their regions, on the left, to
+this board's, on the right:
+
+- **Default** is one of this board's regions, or **Don't show**. Every event they send
+  lands there unless one of their regions says otherwise below, and that includes regions
+  they add later. Choosing a region here and leaving the rest on **Default** sends
+  everything they publish to one region.
+- Each of their regions can be given its own region here, or **Don't show**.
+
+An event that lands somewhere is an ordinary event on this board - listed, on the calendar,
+announced in that region's forum (posted under their garrison's name) - except that it
+cannot be edited here: only the board that runs it can change it. **Remove from This
+Board** (in the events list, or **Remove** under **Their Events** on the connection's page)
+takes it off this board and tells them; it stays off when they change it, until
+**Restore**.
+
+Its times stay in the zone it was made in. An event at 8am in Brisbane says 8am on a board
+in Sydney, labelled **Brisbane time**, even while Sydney is an hour ahead on daylight
+saving - and its signups close when they close in Brisbane.
+
+### Full signups
+
+The board that runs the event decides every signup:
+
+- Its signup cutoff and its maximums apply to members of other boards exactly as to its
+  own, and they join the same waitlist.
+- What the event asks of everybody signing up - preferred name, contact details, Legion ID
+  and costume for a trooper, a WWCC if it requires one - is asked of the member's own
+  profile on their board, and the board that runs the event checks it again.
+- The member's mobile, emergency contact and WWCC go to the board that runs the event, for
+  its attendance sheet. The signup's last step says so. They are not passed on to anyone
+  else, are cleared a month after the last event they signed up to there ends, and are
+  cleared when the connection ends.
+- On the board that runs the event they are shown under their garrison - "Redback Garrison:
+  casey" - and on their own board by their own name. Each board shows the whole list.
+- A coordinator there can remove them like any signup. What would be a PM - a place
+  opening up off the waitlist, a day cancelled, a coordinator's message - is sent to their
+  own board, which PMs them.
+- If the board that runs the event cannot be reached, the member is told and nothing
+  changes.
+
+When the troop report goes up, members of other boards are listed under their garrison in
+the draft, matched on their garrison's name and theirs - so their casey and this board's
+casey are never credited for each other - and each board credits its own members against
+its copy of the event: it counts on their My Troops and in their board's Reports. A
+corrected report corrects both.
+
+### Disconnecting
+
+Either board can **Disconnect** at any time. Immediately, on both boards:
+
+- the other garrison's members are taken off this board's events still to come, and the
+  next on each waitlist get their places;
+- events they published here that are still to come are taken down; ones that have
+  happened stay, archived;
+- what this board held of how to reach their members is cleared.
+
+A board that cannot be reached at that moment finds out the next time it calls.
+
 ## File Structure
 
 ```
@@ -797,9 +946,11 @@ accordingly.
 /ical_feed.php                    # A member's calendar subscription feed
 /calendar_feed.php                # Where a member makes, resets or turns off that link
                                   # (My Troops is served from usercp.php)
+/garrison_connect.php             # Where other boards talk to this one (Garrison Connect)
 
 /inc/tasks/
   events_reminders.php            # Scheduled task entry point
+  events_connect.php              # Garrison Connect's delivery and housekeeping task
 
 /inc/plugins/
   events.php                      # Plugin metadata, install / activate / uninstall
@@ -817,6 +968,12 @@ accordingly.
       events_troop_report.php     # The troop report draft, and posting a report
       events_attendance.php       # Troop attendance: counting it, and the statistics
       events_charts.php           # The Reports tab's and My Troops' charts
+      events_connect.php          # Garrison Connect: addresses, HTTPS, signing
+      events_connect_api.php      # What another board can say at garrison_connect.php
+      events_connect_handshake.php # Asking, approving, rejecting, disconnecting
+      events_connect_publish.php  # Publishing events, and the outbox
+      events_connect_mirror.php   # Other boards' events on this one
+      events_connect_signups.php  # Full signups, rosters, notices and troop credit
       events_hooks.php            # Hook callbacks and the reminder job
       events_install.php          # Database installation
       events_templates.php        # Template installation
@@ -830,6 +987,7 @@ accordingly.
       events_admin_settings.php   # Plugin settings
       events_admin_regions.php    # The region list: renames, additions and deletions
       events_admin_support.php    # The Support tab: credit and licence
+      events_admin_connect.php    # The Garrison Connect tab
     /templates/                   # Synced into MyBB's templates table on activate
       events_list.html
       events_calendar.html
@@ -917,8 +1075,10 @@ All tables use the `mybb_event_plugin_` prefix:
 - `event_plugin_event_exclusions` - Users excluded from RSVPing
 - `event_plugin_rsvps` - Signup records; `role` is `trooper` or `wrangler` on a troop and
   `attendee` on a social event (the event's `event_type`), unique per
-  `(event_id, user_id, role)` so a member can hold both - one signup covering a mix of
-  trooping and wrangling days is two rows
+  `(event_id, source_host, user_id, role)` so a member can hold both - one signup covering a
+  mix of trooping and wrangling days is two rows. `source_host` is the board the member's
+  account is on: blank for this board, the other board's address for a member signed up
+  through Garrison Connect
 - `event_plugin_rsvp_days` - Which days user is attending, one claim per day. Each claim
   carries its own `status` (`attending` or `waitlisted`) and `claimed_at`, the order of that
   day's waitlist. A signup's own `status` is attending if any of its days is; on an event
@@ -933,6 +1093,15 @@ All tables use the `mybb_event_plugin_` prefix:
 - `event_plugin_user_prefs` - Per-member preferences; currently which view the events
   index opens in. A member with no row gets the default, so it only holds people who have
   actually used the toggle
+- `event_plugin_connect_peers`, `_blocks`, `_nonces` - Garrison Connect's connections,
+  block list, and the signed messages already received
+- `event_plugin_connect_regions_out`, `_regions_in`, `_links`, `_outbox`, `_received` -
+  what each connection is sent, where its events land here, each event's standing with it,
+  and what is waiting to be delivered
+- `event_plugin_connect_mirrors` - events other boards published here, whether or not
+  they are shown
+- `event_plugin_connect_members` - members of other boards signed up to events here, by
+  their board's address and their uid there
 
 Every table is `utf8mb4`, so a title or description can carry emoji. Boards installed
 before that shipped with three-byte `utf8` tables, which reject an emoji under strict mode;

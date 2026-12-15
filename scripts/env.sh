@@ -21,7 +21,7 @@ BASE_URL="${BASE_URL:-http://localhost:${WEB_PORT}}"
 # The forum's custom theme, imported by scripts/install-theme.sh. Pinned to a commit so
 # the provisioned database snapshot is reproducible; override in .env to track a branch.
 THEME_REPO="${THEME_REPO:-https://github.com/southern-cross-garrison/mybb-custom-theme.git}"
-THEME_REF="${THEME_REF:-75f1043e82a3083a3ab7ced1c038df46e2094bee}"
+THEME_REF="${THEME_REF:-5f613af9efcfe800765c6afc706db3177b83394c}"
 THEME_XML="${THEME_XML:-SCG-Responsive.xml}"
 
 # Smart Thread Link, the companion plugin the custom theme's thread listings need. The
@@ -52,6 +52,22 @@ ADMIN_PASS="adminpass123"
 ADMIN_EMAIL="admin@example.test"
 
 dc() { docker compose "$@"; }
+
+# The Garrison Connect suite's other boards (scripts/connect-env.sh): copies of the board
+# above, each in its own container with its own database.
+CONNECT_BOARDS="b c"
+WEB_B_PORT="${WEB_B_PORT:-8082}"
+WEB_C_PORT="${WEB_C_PORT:-8083}"
+connect_forum_dir() { printf '%s/test-forum-%s' "$REPO_ROOT" "$1"; }
+connect_db_name() { printf 'mybb_%s' "$1"; }
+# macOS still ships bash 3.2, which has no ${var^^}.
+upper() { printf '%s' "$1" | tr '[:lower:]' '[:upper:]'; }
+connect_base_url() {
+    case "$1" in
+        b) printf 'http://localhost:%s' "$WEB_B_PORT" ;;
+        c) printf 'http://localhost:%s' "$WEB_C_PORT" ;;
+    esac
+}
 
 log() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }

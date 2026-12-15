@@ -1,27 +1,33 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import mysql, { Connection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
-import { DB, FORUM_DIR, TABLE_PREFIX } from './config';
+import { DB, TABLE_PREFIX } from './config';
 import { relativeToTestNow } from './clock';
+import { currentBoard } from './boards';
 
-let connection: Connection | null = null;
+// One per board's database (see boards.ts); the main suite only ever opens A's.
+const connections = new Map<string, Connection>();
 
 export async function db(): Promise<Connection> {
+	const database = currentBoard().database;
+	let connection = connections.get(database);
 	if (!connection) {
 		connection = await mysql.createConnection({
 			...DB,
+			database,
 			multipleStatements: true,
 			dateStrings: true,
 		});
+		connections.set(database, connection);
 	}
 	return connection;
 }
 
 export async function closeDb(): Promise<void> {
-	if (connection) {
+	for (const connection of connections.values()) {
 		await connection.end();
-		connection = null;
 	}
+	connections.clear();
 }
 
 export async function query<T extends RowDataPacket>(
@@ -66,23 +72,32 @@ export interface Fixtures {
 	users: Record<string, number>;
 }
 
-let fixturesCache: Fixtures | null = null;
+const fixturesCache = new Map<string, Fixtures>();
 
 export function fixtures(): Fixtures {
-	if (!fixturesCache) {
-		const file = path.join(FORUM_DIR, 'events-fixtures.json');
+	const forumDir = currentBoard().forumDir;
+	let cached = fixturesCache.get(forumDir);
+	if (!cached) {
+		const file = path.join(forumDir, 'events-fixtures.json');
 		if (!fs.existsSync(file)) {
 			throw new Error(`Fixture map not found at ${file}. Run scripts/bootstrap.sh first.`);
 		}
-		fixturesCache = JSON.parse(fs.readFileSync(file, 'utf8')) as Fixtures;
+		cached = JSON.parse(fs.readFileSync(file, 'utf8')) as Fixtures;
+		fixturesCache.set(forumDir, cached);
 	}
-	return fixturesCache;
+	return cached;
 }
 
+/**
+ * A fixture user's uid on the current board. Every board's fixture users share A's uids
+ * (see scripts/provision-connect.php), so A's name is accepted on any board as well as
+ * the board's own (trooper1 or b_trooper1 on B).
+ */
 export const uid = (username: string): number => {
-	const id = fixtures().users[username];
+	const users = fixtures().users;
+	const id = users[username] ?? users[`${currentBoard().userPrefix}${username}`];
 	if (!id) {
-		throw new Error(`Unknown fixture user "${username}"`);
+		throw new Error(`Unknown fixture user "${username}" on board ${currentBoard().id.toUpperCase()}`);
 	}
 	return id;
 };
@@ -103,6 +118,17 @@ const PLUGIN_TABLES = [
 	'event_plugin_feed_tokens',
 	'event_plugin_attendance_costumes',
 	'event_plugin_attendance',
+	'event_plugin_connect_peers',
+	'event_plugin_connect_blocks',
+	'event_plugin_connect_nonces',
+	'event_plugin_connect_regions_out',
+	'event_plugin_connect_regions_in',
+	'event_plugin_connect_links',
+	'event_plugin_connect_outbox',
+	'event_plugin_connect_received',
+	'event_plugin_connect_mirrors',
+	'event_plugin_connect_members',
+	'event_plugin_connect_mirror_members',
 ];
 
 const USERFIELDS_BACKUP = `${TABLE_PREFIX}userfields_e2e_backup`;

@@ -18,6 +18,7 @@ if(!defined("IN_MYBB"))
 require_once MYBB_ROOT . "inc/plugins/events/inc/events_functions.php";
 require_once MYBB_ROOT . "inc/plugins/events/inc/events_render.php";
 require_once MYBB_ROOT . "inc/plugins/events/inc/events_remove_signup.php";
+require_once MYBB_ROOT . "inc/plugins/events/inc/events_connect.php";
 
 /**
  * The event card: details, signup actions, who is attending and the coordinator controls.
@@ -71,8 +72,12 @@ function events_render_event_card(array $event, $thread_id = 0)
     // An event on a board with no regions is filed under none, and has no row to show.
     $event_region_row = $event['region'] === '' ? ''
         : '<p><strong>Region:</strong> <span id="event_region">' . htmlspecialchars_uni($event['region']) . '</span></p>';
-    $event_start_date = events_format_long_date($event['start_date']);
-    $event_end_date = events_format_long_date($event['end_date']);
+    // An event from another board in another zone says so beside every time, or a member
+    // here reads its 8am as their own 8am.
+    $zone_label = events_event_timezone_label($event);
+    $zone_suffix = $zone_label !== '' ? ' <span class="event_timezone">(' . htmlspecialchars_uni($zone_label) . ')</span>' : '';
+    $event_start_date = events_format_long_date($event['start_date']) . $zone_suffix;
+    $event_end_date = events_format_long_date($event['end_date']) . $zone_suffix;
     $event_description = events_parse_description($event['description']);
     $event_type = events_event_type($event);
     $event_types = events_event_types();
@@ -101,7 +106,7 @@ function events_render_event_card(array $event, $thread_id = 0)
     $event_cutoff_row = '';
     if(!empty($event['signup_cutoff']) && $event['signup_cutoff'] !== '0000-00-00 00:00:00')
     {
-        $event_cutoff_row = '<p><strong>Signups close:</strong> <span id="event_cutoff">' . events_format_date($event['signup_cutoff']) . '</span></p>';
+        $event_cutoff_row = '<p><strong>Signups close:</strong> <span id="event_cutoff">' . events_format_date($event['signup_cutoff']) . $zone_suffix . '</span></p>';
     }
 
     // Both counts as the listing's own lozenges, rather than a bold "Troopers:" row and a
@@ -279,7 +284,8 @@ function events_render_event_card(array $event, $thread_id = 0)
     // The point of contact gets the sheet without the rest, so the group is built from
     // whichever of the two the viewer may use.
     $gec_controls = '';
-    if($is_gec)
+    // Another board's event is only edited on that board.
+    if($is_gec && !events_connect_is_mirror($event))
     {
         $gec_controls .= '<a class="event_action event_action_secondary" href="manage_event.php?id=' . $event_id . '" id="gec_edit">Edit Event</a>';
     }
@@ -327,18 +333,24 @@ function events_render_event_card(array $event, $thread_id = 0)
 
     // The X a coordinator removes a signup with, one per member even when they hold two
     // rows: removing is the whole signup either way.
+    //
+    // Keyed by member rather than uid: a member of another board can share a uid with one
+    // of this one's. Another board's event with full signups has no X at all - its signups
+    // are that board's to manage, and this board only shows them.
     $remove_links = array();
-    $remove_link = function($uid) use ($is_gec, $event, &$remove_links) {
-        if(!$is_gec)
+    $full_mirror = events_connect_is_full_mirror($event);
+    $remove_link = function(array $attendee) use ($is_gec, $event, $full_mirror, &$remove_links) {
+        if(!$is_gec || $full_mirror)
         {
             return '';
         }
-        if(!isset($remove_links[$uid]))
+        $key = $attendee['member'];
+        if(!isset($remove_links[$key]))
         {
-            $user = get_user($uid);
-            $remove_links[$uid] = $user ? events_remove_signup_link($event, $user) : '';
+            $person = events_remove_signup_person($event['id'], $key);
+            $remove_links[$key] = $person ? events_remove_signup_link($event, $person) : '';
         }
-        return $remove_links[$uid];
+        return $remove_links[$key];
     };
 
     $rsvp_rows = '';
@@ -363,8 +375,8 @@ function events_render_event_card(array $event, $thread_id = 0)
             'rsvp_date'     => events_format_date($attendee['rsvp_date']),
         );
 
-        $rsvp_rows .= '<li class="rsvp_row" data-uid="' . $attendee['uid'] . '">';
-        $rsvp_rows .= '<span class="rsvp_username">' . htmlspecialchars_uni($attendee['username']) . '</span>';
+        $rsvp_rows .= '<li class="rsvp_row' . ($attendee['is_connect'] ? ' rsvp_row_connect' : '') . '"' . events_attendee_data_attributes($attendee) . '>';
+        $rsvp_rows .= '<span class="rsvp_username">' . htmlspecialchars_uni($attendee['display_name']) . '</span>';
         $rsvp_rows .= '<span class="rsvp_role event_pill event_pill_' . $attendee['role'] . '">'
                     . events_role_label($attendee['role']) . '</span>';
 
@@ -378,7 +390,7 @@ function events_render_event_card(array $event, $thread_id = 0)
             $rsvp_rows .= '<span class="rsvp_detail ' . $class . '">' . $value . '</span>';
         }
 
-        $rsvp_rows .= $remove_link((int)$attendee['uid']) . '</li>';
+        $rsvp_rows .= $remove_link($attendee) . '</li>';
     }
 
     $rsvp_list_count = count($attendees);
@@ -466,8 +478,8 @@ function events_render_card_waitlist($event_id, array $event_days, $filter_costu
         }
         $day_labels = events_day_labels($event_days, $day_ids, 'short');
 
-        $rows .= '<li class="waitlist_row" data-uid="' . $member['uid'] . '" data-role="' . $member['role'] . '">'
-            . '<span class="rsvp_username">' . htmlspecialchars_uni($member['username']) . '</span>'
+        $rows .= '<li class="waitlist_row"' . events_attendee_data_attributes($member) . ' data-role="' . $member['role'] . '">'
+            . '<span class="rsvp_username">' . htmlspecialchars_uni($member['display_name']) . '</span>'
             . '<span class="rsvp_role event_pill event_pill_' . $member['role'] . '">' . events_role_label($member['role']) . '</span>'
             . '<span class="event_pill event_pill_waitlisted">Waitlisted</span>';
 
@@ -477,7 +489,7 @@ function events_render_card_waitlist($event_id, array $event_days, $filter_costu
         }
 
         $rows .= '<span class="rsvp_detail rsvp_date">' . events_format_date($member['queued_at']) . '</span>'
-            . ($remove_link ? $remove_link((int)$member['uid']) : '')
+            . ($remove_link ? $remove_link($member) : '')
             . '</li>';
     }
 
@@ -485,4 +497,23 @@ function events_render_card_waitlist($event_id, array $event_days, $filter_costu
         . '<h3 id="waitlist_heading" class="events_section_heading">Waitlist <span id="waitlist_count">(' . count($waiting) . ')</span></h3>'
         . '<ol id="waitlist_rows">' . $rows . '</ol>'
         . '</div>';
+}
+
+/**
+ * The attributes a signup row carries to say whose it is: the member's key, and for a
+ * member of this board their uid as well - which a member of another board does not get,
+ * since their uid there may be the uid of somebody else here.
+ *
+ * @param array $attendee From events_get_attendees()
+ * @return string
+ */
+function events_attendee_data_attributes(array $attendee)
+{
+    $html = ' data-member="' . htmlspecialchars_uni($attendee['member']) . '"';
+    if(!$attendee['is_connect'])
+    {
+        $html .= ' data-uid="' . (int)$attendee['uid'] . '"';
+    }
+
+    return $html;
 }

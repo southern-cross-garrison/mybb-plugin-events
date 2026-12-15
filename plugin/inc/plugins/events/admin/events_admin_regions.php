@@ -150,11 +150,27 @@ function events_admin_apply_region_moves(array $moves)
         $from[] = "'" . $old . "'";
     }
 
+    // Read before the move, for Garrison Connect: afterwards nothing says which events it
+    // touched, and every connected board that has one of them needs it again.
+    $published = array();
+    $query = $db->simple_select("event_plugin_events", "id", "connect_mirror_id = 0 AND region IN (" . implode(',', $from) . ")");
+    while($row = $db->fetch_array($query))
+    {
+        $published[] = (int)$row['id'];
+    }
+    $regions_before = events_regions();
+
     $db->write_query("UPDATE `" . TABLE_PREFIX . "event_plugin_events`
         SET region = CASE region" . $cases . " ELSE region END
         WHERE region IN (" . implode(',', $from) . ")");
 
-    return (int)$db->affected_rows();
+    $moved = (int)$db->affected_rows();
+
+    // A rename is a sixth thing to keep in step: which regions each connection is sent,
+    // and where each connection's events land here, are both kept by region name.
+    events_connect_regions_moved($moves, $regions_before, $published);
+
+    return $moved;
 }
 
 /**

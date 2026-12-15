@@ -55,8 +55,9 @@ $page->output_nav_tabs(array(
     'rsvps'    => array('title' => 'RSVPs', 'link' => 'index.php?module=events&amp;action=rsvps', 'description' => 'Review who is attending'),
     'reports'  => array('title' => 'Reports', 'link' => 'index.php?module=events&amp;action=reports', 'description' => 'Who troops, what, and where'),
     'settings' => array('title' => 'Settings', 'link' => 'index.php?module=events&amp;action=settings', 'description' => 'Configure the plugin'),
+    'connect'  => array('title' => 'Garrison Connect', 'link' => 'index.php?module=events&amp;action=connect', 'description' => 'Share events with other garrisons\' boards'),
     'support'  => array('title' => 'Support', 'link' => 'index.php?module=events&amp;action=support', 'description' => 'Who made the plugin and how it is licensed'),
-), in_array($events_action, array('rsvps', 'reports', 'settings', 'support')) ? $events_action : 'events');
+), in_array($events_action, array('rsvps', 'reports', 'settings', 'connect', 'support')) ? $events_action : 'events');
 
 switch($events_action)
 {
@@ -73,6 +74,11 @@ switch($events_action)
     case 'reports':
         require_once MYBB_ROOT . "inc/plugins/events/admin/events_admin_reports.php";
         events_admin_reports();
+        break;
+
+    case 'connect':
+        require_once MYBB_ROOT . "inc/plugins/events/admin/events_admin_connect.php";
+        events_admin_connect();
         break;
 
     case 'support':

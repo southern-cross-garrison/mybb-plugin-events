@@ -25,6 +25,7 @@ require_once MYBB_ROOT . "inc/plugins/events/inc/events_functions.php";
 require_once MYBB_ROOT . "inc/plugins/events/inc/events_render.php";
 require_once MYBB_ROOT . "inc/plugins/events/inc/events_thread.php";
 require_once MYBB_ROOT . "inc/plugins/events/inc/events_charts.php";
+require_once MYBB_ROOT . "inc/plugins/events/inc/events_connect_publish.php";
 
 /**
  * The statuses an event can be in, and how they read in a form.
@@ -53,8 +54,8 @@ function events_event_statuses()
  */
 function events_datepicker_assets($base)
 {
-    return '<link rel="stylesheet" href="' . $base . 'events-datepicker.css" />'
-         . '<script src="' . $base . 'jquery-ui-datepicker.js"></script>';
+    return '<link rel="stylesheet" href="' . events_asset_href($base, 'events-datepicker.css') . '" />'
+         . '<script src="' . events_asset_href($base, 'jquery-ui-datepicker.js') . '"></script>';
 }
 
 /**
@@ -72,7 +73,7 @@ function events_datepicker_assets($base)
  */
 function events_tag_field_assets($base)
 {
-    return '<link rel="stylesheet" href="' . $base . 'events-tags.css" />';
+    return '<link rel="stylesheet" href="' . events_asset_href($base, 'events-tags.css') . '" />';
 }
 
 /**
@@ -88,7 +89,7 @@ function events_tag_field_assets($base)
  */
 function events_admin_assets($base)
 {
-    return '<link rel="stylesheet" href="' . $base . 'events-admin.css" />'
+    return '<link rel="stylesheet" href="' . events_asset_href($base, 'events-admin.css') . '" />'
          . events_chart_assets($base);
 }
 
@@ -104,7 +105,7 @@ function events_admin_assets($base)
  */
 function events_preview_assets($base)
 {
-    return '<link rel="stylesheet" href="' . $base . 'events-preview.css" />';
+    return '<link rel="stylesheet" href="' . events_asset_href($base, 'events-preview.css') . '" />';
 }
 
 /**
@@ -485,7 +486,7 @@ function events_poc_choices($event_id, $extra_uids = array())
     if($event_id)
     {
         $conditions[] = "uid IN (SELECT user_id FROM " . TABLE_PREFIX . "event_plugin_rsvps"
-            . " WHERE event_id = " . $event_id . " AND status = 'attending')";
+            . " WHERE event_id = " . $event_id . " AND source_host = '' AND status = 'attending')";
     }
 
     $extra = array();
@@ -684,6 +685,7 @@ function events_event_form_values(array $event = array())
             'max_attendees' => '',
             'days'          => array(),
             'exclusions'    => '',
+            'connect_send'  => events_event_connect_send(0),
         );
     }
 
@@ -732,7 +734,110 @@ function events_event_form_values(array $event = array())
         'max_attendees' => events_event_cap($event, 'attendee') ? (string)events_event_cap($event, 'attendee') : '',
         'days'          => $days,
         'exclusions'    => implode(', ', events_get_event_exclusion_names($event_id)),
+        'connect_send'  => events_event_connect_send($event_id),
     );
+}
+
+/**
+ * The connections an event form offers to send the event to: every active one that takes
+ * events. Empty on a board with no connections, which is when the forms leave the section
+ * out.
+ *
+ * @return array id => peer row
+ */
+function events_event_connect_peers()
+{
+    return array_filter(events_connect_active_peers(), function($peer) {
+        return events_connect_peer_can($peer, 'events');
+    });
+}
+
+/**
+ * An event's override for each connection the forms offer - the same setting as the Send
+ * column on the connection's own page.
+ *
+ * @param int $event_id 0 for a new event
+ * @return array peer id => auto, on or off
+ */
+function events_event_connect_send($event_id)
+{
+    $send = array();
+    foreach(events_event_connect_peers() as $peer_id => $peer)
+    {
+        $link = events_connect_link($event_id, $peer_id);
+        $send[$peer_id] = $link['override'];
+    }
+
+    return $send;
+}
+
+/**
+ * The choices for one connection on an event form.
+ *
+ * @param array $peer
+ * @return array auto, on, off => label
+ */
+function events_event_connect_send_options(array $peer)
+{
+    $regions = events_connect_regions_out($peer['id']);
+    if(!events_has_regions())
+    {
+        $automatic = $regions ? 'Automatic (every event)' : 'Automatic (not sent)';
+    }
+    else
+    {
+        $regions = array_values(array_intersect(events_regions(), $regions));
+        $automatic = $regions ? 'Automatic (' . implode(', ', $regions) . ')' : 'Automatic (not sent)';
+    }
+
+    return array('auto' => $automatic, 'on' => 'Always', 'off' => 'Never');
+}
+
+/**
+ * The note beside a connection's choice on the form for an event they took off their
+ * board, which Always does not put back - only they can.
+ *
+ * @param int $event_id
+ * @param int $peer_id
+ * @return string Plain text; empty when there is nothing to say
+ */
+function events_event_connect_send_note($event_id, $peer_id)
+{
+    if(!$event_id)
+    {
+        return '';
+    }
+
+    $link = events_connect_link($event_id, $peer_id);
+
+    return $link['state'] === 'declined' ? 'Removed from their board.' : '';
+}
+
+/**
+ * Write the overrides an event form posted. Only connections the form offered and that are
+ * still active are touched, so a save from a page opened before a connection was made or
+ * severed changes nothing for it.
+ *
+ * @param int $event_id
+ * @param array $send peer id => auto, on or off
+ */
+function events_save_event_connect_send($event_id, array $send)
+{
+    $peers = events_event_connect_peers();
+    foreach($send as $peer_id => $override)
+    {
+        $peer_id = (int)$peer_id;
+        if(!isset($peers[$peer_id]) || !in_array($override, array('auto', 'on', 'off'), true))
+        {
+            continue;
+        }
+
+        $link = events_connect_link($event_id, $peer_id);
+        if($link['override'] !== $override)
+        {
+            events_connect_save_link($event_id, $peer_id, array('override' => $override));
+        }
+    }
 }
 
 /**
@@ -787,6 +892,9 @@ function events_event_form_input()
         'max_attendees' => trim($mybb->get_input('max_attendees')),
         'days'          => $days,
         'exclusions'    => $mybb->get_input('exclusions'),
+        // Not 'connect': that key is how a mirror of another board's event reaches
+        // events_save_event().
+        'connect_send'  => array_map('strval', array_filter((array)$mybb->get_input('connect_send', MyBB::INPUT_ARRAY), 'is_scalar')),
     );
 }
 
@@ -1269,28 +1377,34 @@ function events_day_change_signups($event_id, array $removed_days)
 
     $ids = implode(',', array_map(function($day) { return (int)$day['id']; }, $removed_days));
 
+    // Keyed by member (events_member_key()): a member of another board who signed up
+    // through Garrison Connect can share a uid with one of this board's.
     $members = array();
     $query = $db->query("
-        SELECT r.user_id, u.username, COALESCE(d.event_day_id, 0) AS event_day_id
+        SELECT r.user_id, r.source_host, COALESCE(u.username, CONCAT(cm.unit_name, ': ', cm.username)) AS username,
+               COALESCE(d.event_day_id, 0) AS event_day_id
         FROM " . TABLE_PREFIX . "event_plugin_rsvps r
         LEFT JOIN " . TABLE_PREFIX . "event_plugin_rsvp_days d ON d.rsvp_id = r.id
-        LEFT JOIN " . TABLE_PREFIX . "users u ON u.uid = r.user_id
+        LEFT JOIN " . TABLE_PREFIX . "users u ON r.source_host = '' AND u.uid = r.user_id
+        LEFT JOIN " . TABLE_PREFIX . "event_plugin_connect_members cm ON r.source_host != '' AND cm.source_host = r.source_host AND cm.source_uid = r.user_id
         WHERE r.event_id = " . (int)$event_id . "
           AND COALESCE(d.event_day_id, 0) IN (" . $ids . ")
-        ORDER BY u.username ASC, event_day_id ASC
+        ORDER BY username ASC, event_day_id ASC
     ");
     while($row = $db->fetch_array($query))
     {
         $uid = (int)$row['user_id'];
-        if(!isset($members[$uid]))
+        $key = events_member_key($row['source_host'], $uid);
+        if(!isset($members[$key]))
         {
-            $members[$uid] = array('uid' => $uid, 'username' => (string)$row['username'], 'day_ids' => array());
+            $members[$key] = array('uid' => $uid, 'host' => $row['source_host'], 'member' => $key,
+                'username' => (string)$row['username'], 'day_ids' => array());
         }
 
         $day_id = (int)$row['event_day_id'];
-        if(!in_array($day_id, $members[$uid]['day_ids'], true))
+        if(!in_array($day_id, $members[$key]['day_ids'], true))
         {
-            $members[$uid]['day_ids'][] = $day_id;
+            $members[$key]['day_ids'][] = $day_id;
         }
     }
 
@@ -1393,7 +1507,7 @@ function events_cap_change_demotions($event_id, array $input, array $removed_day
     }
 
     $demoted = array();
-    foreach(events_group_waitlist_moves($moves) as $uid => $member)
+    foreach(events_group_waitlist_moves($moves) as $key => $member)
     {
         if(empty($member['demoted']))
         {
@@ -1415,10 +1529,10 @@ function events_cap_change_demotions($event_id, array $input, array $removed_day
             $labels[] = events_role_verb($role) . (empty($days) ? '' : ' - ' . implode(', ', $days));
         }
 
-        $user = events_get_user($uid);
-        $demoted[$uid] = array(
-            'uid'      => $uid,
-            'username' => isset($user['username']) ? (string)$user['username'] : '',
+        $demoted[$key] = array(
+            'uid'      => $member['uid'],
+            'member'   => $key,
+            'username' => events_member_display_name($member['host'], $member['uid']),
             'places'   => $member['demoted'],
             'labels'   => $labels,
         );
@@ -1593,6 +1707,22 @@ function events_send_day_change_pms($event_id, array $removed_days, array $membe
 
     foreach($members as $member)
     {
+        // A member of another board is told by their own board (events_connect_signups.php).
+        if(!empty($member['host']))
+        {
+            require_once MYBB_ROOT . "inc/plugins/events/inc/events_connect_signups.php";
+            $held = array();
+            foreach($member['day_ids'] as $day_id)
+            {
+                if(isset($labels[$day_id]))
+                {
+                    $held[] = $labels[$day_id];
+                }
+            }
+            events_connect_queue_notice($member['host'], $event, $member['uid'], 'day_removed', array('days' => $held));
+            continue;
+        }
+
         if(in_array($member['uid'], $excluded, true) || $member['uid'] === (int)$from_uid)
         {
             continue;
@@ -1700,6 +1830,16 @@ function events_save_event($event_id, array $input, $user_id, &$thread_error = n
         'updated_at'    => $db->escape_string(events_date('Y-m-d H:i:s')),
     );
 
+    // Another board's event, shown here (events_connect_mirror.php): it says which, keeps
+    // the zone its dates are in, and links to the event on the board that runs it.
+    $mirror = isset($input['connect']) ? $input['connect'] : null;
+    if($mirror)
+    {
+        $data['connect_mirror_id'] = (int)$mirror['mirror_id'];
+        $data['timezone'] = $db->escape_string($mirror['timezone']);
+        $data['external_signup_url'] = $db->escape_string($mirror['signup_url']);
+    }
+
     // MyBB quotes insert/update values but has no way to express SQL NULL, and an empty
     // string is not a valid DATETIME under strict mode, so the nullable columns are
     // cleared in a second statement.
@@ -1778,7 +1918,7 @@ function events_save_event($event_id, array $input, $user_id, &$thread_error = n
     {
         // An empty intent drops every role, with its days and costumes - the same write
         // as the member withdrawing themselves.
-        events_write_signup($event_id, $member['uid'], array(), array());
+        events_write_signup($event_id, $member['member'], array(), array());
     }
     $cancelled = count($cancelled_members);
 
@@ -1804,8 +1944,25 @@ function events_save_event($event_id, array $input, $user_id, &$thread_error = n
     events_sync_event_thread($event_id, $thread_error);
     events_drop_hidden_thread_subscriptions($event_id);
 
-    events_send_day_change_pms($event_id, $removed_days, $cancelled_members, $user_id);
-    events_send_waitlist_pms($event_id, $moves, $user_id);
+    // Not for a copy of another board's event with full signups: the places are that
+    // board's, it tells everybody whose place changed, and the roster it sends next puts
+    // the list back as it has it.
+    if(!$mirror || empty($mirror['full']))
+    {
+        events_send_day_change_pms($event_id, $removed_days, $cancelled_members, $user_id);
+        events_send_waitlist_pms($event_id, $moves, $user_id);
+    }
+
+    // And to every board it is published to through Garrison Connect - including one the
+    // form has just turned it on or off for.
+    if(!$mirror)
+    {
+        if(isset($input['connect_send']))
+        {
+            events_save_event_connect_send($event_id, $input['connect_send']);
+        }
+        events_connect_event_changed($event_id);
+    }
 
     return $event_id;
 }
@@ -1876,6 +2033,12 @@ function events_event_log_state($event_id)
         $excluded[] = (int)$row['user_id'];
     }
     $state['Excluded Members'] = implode(',', $excluded);
+
+    $peers = events_event_connect_peers();
+    foreach(events_event_connect_send($event_id) as $peer_id => $override)
+    {
+        $state['Send to ' . $peers[$peer_id]['unit_name']] = $override;
+    }
 
     return $state;
 }
@@ -2877,4 +3040,67 @@ function events_signup_url_script($select_id, $row_id)
 })({$config});
 </script>
 SCRIPT;
+}
+
+/**
+ * Delete an event, with everything that hangs off it.
+ *
+ * Shared by the Admin CP's delete and by Garrison Connect taking another board's event off
+ * this one, so neither leaves anything behind the other would not.
+ *
+ * @param int $event_id
+ */
+function events_delete_event($event_id)
+{
+    global $db;
+
+    require_once MYBB_ROOT . "inc/plugins/events/inc/events_attendance.php";
+
+    $event_id = (int)$event_id;
+    $event = events_get_event($event_id);
+    if(!$event)
+    {
+        return;
+    }
+
+    // The announcement thread goes with the event. Left behind, it would outlive the
+    // exclusion rows that hide it - events_hidden_thread_ids() finds a thread through its
+    // event - so every member the event excluded could suddenly read it, and it would go
+    // on linking to an event that no longer exists. It goes wherever it has been filed:
+    // a thread a moderator moved is still this event's thread. The troop report's thread
+    // is not touched - it is the record of a troop that happened, and was never hidden.
+    if((int)$event['thread_id'] > 0)
+    {
+        $thread = $db->fetch_array($db->simple_select("threads", "tid", "tid = " . (int)$event['thread_id']));
+        if($thread)
+        {
+            require_once MYBB_ROOT . "inc/class_moderation.php";
+
+            $moderation = new Moderation;
+            $moderation->delete_thread((int)$thread['tid']);
+        }
+    }
+
+    // Remove the RSVP children before the RSVPs themselves.
+    $rsvp_ids = array();
+    $query = $db->simple_select("event_plugin_rsvps", "id", "event_id = " . $event_id);
+    while($row = $db->fetch_array($query))
+    {
+        $rsvp_ids[] = (int)$row['id'];
+    }
+
+    if(!empty($rsvp_ids))
+    {
+        $db->delete_query("event_plugin_rsvp_costumes", "rsvp_id IN (" . implode(',', $rsvp_ids) . ")");
+        $db->delete_query("event_plugin_rsvp_days", "rsvp_id IN (" . implode(',', $rsvp_ids) . ")");
+    }
+
+    $db->delete_query("event_plugin_rsvps", "event_id = " . $event_id);
+    $db->delete_query("event_plugin_event_days", "event_id = " . $event_id);
+    $db->delete_query("event_plugin_event_exclusions", "event_id = " . $event_id);
+    $db->delete_query("event_plugin_troop_reports", "event_id = " . $event_id);
+    // Its attendance goes too: the reports read an event's date and region off the event,
+    // so rows left behind would count a troop that no report can place anywhere.
+    events_delete_event_attendance($event_id);
+    $db->delete_query("event_plugin_events", "id = " . $event_id);
 }

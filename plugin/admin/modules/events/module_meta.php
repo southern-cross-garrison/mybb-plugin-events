@@ -23,6 +23,7 @@ function events_meta()
 	$sub_menu['20'] = array("id" => "rsvps", "title" => "RSVPs", "link" => "index.php?module=events&action=rsvps");
 	$sub_menu['25'] = array("id" => "reports", "title" => "Reports", "link" => "index.php?module=events&action=reports");
 	$sub_menu['30'] = array("id" => "settings", "title" => "Settings", "link" => "index.php?module=events&action=settings");
+	$sub_menu['35'] = array("id" => "connect", "title" => "Garrison Connect", "link" => "index.php?module=events&action=connect");
 	$sub_menu['40'] = array("id" => "support", "title" => "Support", "link" => "index.php?module=events&action=support");
 
 	$sub_menu = $plugins->run_hooks("admin_events_menu", $sub_menu);

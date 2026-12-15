@@ -86,7 +86,7 @@ $user_roles = array();
 // than offered a Sign Up button for a signup they already hold.
 $user_waitlisted = array();
 $rsvp_query = $db->simple_select("event_plugin_rsvps", "event_id, role, status",
-    "user_id = " . (int)$mybb->user['uid']);
+    "source_host = '' AND user_id = " . (int)$mybb->user['uid']);
 while($row = $db->fetch_array($rsvp_query))
 {
     if($row['status'] === 'waitlisted')
@@ -246,8 +246,10 @@ foreach($events as $event)
     {
         $events_rows .= '<td class="trow1 event_region">' . htmlspecialchars_uni($event['region']) . '</td>';
     }
+    $zone_label = events_event_timezone_label($event);
     $events_rows .= '<td class="trow1 event_start">'
-        . events_format_list_date($event['start_date'], isset($event['end_date']) ? $event['end_date'] : null) . '</td>';
+        . events_format_list_date($event['start_date'], isset($event['end_date']) ? $event['end_date'] : null)
+        . ($zone_label !== '' ? ' <span class="event_timezone">' . htmlspecialchars_uni($zone_label) . '</span>' : '') . '</td>';
     // Abbreviated to T / W here (A for a social event's attendees): the column is narrow
     // and the pair repeats once per row. The event page shows the same lozenges with the
     // words spelled out - see events_signup_counts().

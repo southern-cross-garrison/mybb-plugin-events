@@ -57,7 +57,7 @@ from nothing.
 
 ## PHP versions
 
-The plugin supports PHP 7.4 (what the garrison's host runs) through the latest 8.x. The web
+The plugin supports PHP 7.4 through the latest 8.x; the garrison's host runs 8.2. The web
 container runs 7.4 unless `PHP_VERSION` says otherwise, in `.env` or on the command line:
 
 ```bash
@@ -241,9 +241,48 @@ All of them use the password `testpass123`.
 | `regions`             | The board's region list in the Admin CP: renaming one and its events and forum following it, adding one and filing an event under it, the delete dialog's two steps and where the events go, and that all of it works with JavaScript turned off                                                                                                                                                                   |
 | `health`              | Every page renders with no PHP warning or SQL error logged                                                                                                                                                                                                                                                                                                                                                         |
 
+## The Garrison Connect suite
+
+Garrison Connect is two boards talking to each other, so its suite (`tests/connect/`) needs
+more than one. After `bootstrap.sh`:
+
+```bash
+./scripts/connect-env.sh                             # boards B and C, beside board A
+npx playwright test -c playwright.connect.config.ts  # run the suite
+```
+
+**The boards.** Board A is the one `bootstrap.sh` builds, as Southern Cross Garrison. B
+(Redback Garrison, <http://localhost:8082>) and C (Bayside Squad, <http://localhost:8083>)
+are copies of its forum directory (`test-forum-b/`, `test-forum-c/`), each with its own
+container and its own database in the same MariaDB. Their databases are A's snapshot with a
+few changes (`scripts/provision-connect.php`): their own board URL, name and cookie prefix,
+and the fixture users renamed - `b_trooper1` on B. The users keep A's uids, so a member of A
+and a member of B who share a uid are always in play, and with different names a test sees
+it when the two are confused. Their Admin CPs are `b_admin` and `c_admin`, with A's
+password. `scripts/connect-restore.sh` puts all three back; the suite runs it in global
+setup, and like `db-restore.sh` it must not run while a suite is going.
+
+**HTTPS.** In the browser every board is plain HTTP on its own port. Between themselves
+they use HTTPS, as real boards do: inside the Docker network A is `garrison-a.test`, B
+`garrison-b.test` and C `garrison-c.test`, each answering on 443 with a certificate from a
+test CA the image adds to the system's trust store (`docker/test-certs.sh`). Two more names
+reach board B to prove the check is really made: `untrusted-b.test`, whose certificate is
+from a CA nothing trusts, and `mismatch-b.test`, which the certificate does not name. The
+certificates are backdated to 2020, because libfaketime moves OpenSSL's clock along with
+PHP's. Each board's `inc/config.php` carries the two settings only a test board needs:
+`events_connect_url`, the address the other boards use, and
+`events_connect_allow_private`, since every container on a Docker network has a private
+address.
+
+**Helpers.** `tests/helpers/boards.ts` says which board a helper acts on: every helper the
+main suite uses - the database, `runPhp()`, logins, fixtures - acts on board A unless it is
+called inside `onBoard('b', ...)`. `tests/helpers/connect.ts` connects two boards, delivers
+what a board has queued, and reads what each board has.
+
 ## Continuous integration
 
-`.github/workflows/e2e.yml` runs the same two commands on every push and pull request,
+`.github/workflows/e2e.yml` runs the suite on every push and pull request, then brings
+up boards B and C and runs the Garrison Connect suite,
 once on PHP 7.4 and once on 8.5, and uploads each one's Playwright report, traces and
 container logs when something fails. Before the suite it lints every PHP file in `plugin/`
 and `scripts/`, which is what catches PHP 8-only syntax in a file no test loads.

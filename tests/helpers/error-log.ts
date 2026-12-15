@@ -3,21 +3,18 @@ import { runPhp } from './container';
 /**
  * Warnings the garrison theme's own templates raise on PHP 8, where an undefined variable
  * or key stopped being a notice MyBB ignores. None is the plugin's: `$avatarep_script`
- * belongs to the Avatarep plugin the theme's headerinclude expects, the guest login modal
- * reads `$captcha` and `$redirect_url`, which MyBB never sets, and the theme's postbit reads
- * `$post['profilefield']`, which MyBB only fills for a post by a registered member - not
- * for a PM from the board itself. Matched by exact message and only inside an eval'd
+ * belongs to the Avatarep plugin the theme's headerinclude expects, and the theme's postbit
+ * reads `$post['profilefield']`, which MyBB only fills for a post by a registered member -
+ * not for a PM from the board itself. Matched by exact message and only inside an eval'd
  * template, so anything else a page logs still counts.
  */
 const THEME_TEMPLATE_WARNINGS = [
 	'Undefined variable $avatarep_script',
-	'Undefined variable $captcha',
-	'Undefined variable $redirect_url',
 	'Undefined array key "profilefield"',
 ];
 
 // MyBB's log closes the message with its tag and PHP's goes on to say where, so neither
-// mistakes `$captcha` for a longer name that merely starts with it.
+// mistakes `$avatarep_script` for a longer name that merely starts with it.
 const isThemeWarning = (entry: string): boolean =>
 	entry.includes("eval()'d code") &&
 	THEME_TEMPLATE_WARNINGS.some(

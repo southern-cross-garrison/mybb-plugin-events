@@ -194,7 +194,9 @@ update_theme_stylesheet_list(${tid}, false, true);
 		const index = await query(
 			`SHOW INDEX FROM ${T('event_plugin_rsvps')} WHERE Key_name = 'event_user_role'`
 		);
-		expect(index.map((row: any) => row.Column_name)).toEqual(['event_id', 'user_id', 'role']);
+		// The host names which board a member's account is on - '' for this one - so two
+		// boards' members with the same uid are two signups (upgrade 0007).
+		expect(index.map((row: any) => row.Column_name)).toEqual(['event_id', 'source_host', 'user_id', 'role']);
 		expect(Number((index[0] as any).Non_unique)).toBe(0);
 
 		// The old one-signup-per-member key must be gone, or nobody can hold both roles.
@@ -211,7 +213,7 @@ update_theme_stylesheet_list(${tid}, false, true);
 			`SELECT table_name AS name, table_collation AS collation FROM information_schema.tables
         WHERE table_schema = DATABASE() AND table_name LIKE '${T('event\\_plugin\\_%')}'`
 		);
-		expect(tables).toHaveLength(12);
+		expect(tables).toHaveLength(23);
 		for (const table of tables as any[]) {
 			expect(table.collation, table.name).toMatch(/^utf8mb4_/);
 		}

@@ -88,26 +88,10 @@ a.events_region_delete:focus-visible {
 	outline-offset: 1px;
 }
 
-/* A link, because that is what it has to be to work with the script off - but it is the
-   list's own control and reads as one, so it is dressed as the button beside every other
-   list in the Admin CP. MyBB styles input.button, not a.button. */
+/* A link, because that is what it has to be to work with the script off; drawn as a
+   button by the a.button rule below. */
 a.events_region_add {
-	font-size: 11px;
-	display: inline-block;
 	margin-top: 4px;
-	padding: 4px 10px;
-	color: #333;
-	text-decoration: none;
-	background: #f4f4f4 linear-gradient(#fff, #e8e8e8);
-	border: 1px solid #bbb;
-	border-radius: 3px;
-}
-
-a.events_region_add:hover,
-a.events_region_add:focus {
-	color: #000;
-	text-decoration: none;
-	border-color: #999;
 }
 
 /* ---------------------------------------------------------------- the dialog ----- */
@@ -192,10 +176,6 @@ a.events_region_add:focus {
 	display: flex;
 	justify-content: flex-end;
 	gap: 8px;
-}
-
-.events_modal_submit {
-	font-weight: bold;
 }
 
 /* ------------------------------------------------------------ the nudge ----- */
@@ -398,4 +378,235 @@ textarea.events_admin_description {
 body:has(#event_type option[value='social']:checked) tr.events_type_troop,
 body:has(#event_type option[value='troop']:checked) tr.events_type_social {
 	display: none;
+}
+
+/* ------------------------------------------------------------- buttons ----- */
+
+/* MyBB's Admin CP draws a button as input.submit_button, and the plugin's inputs carry that
+   class so they are drawn by MyBB itself. It has no rule for a link or a <button> doing the
+   same job - a link that opens a page, a dialog button whose label the script changes - so
+   these copy it: the same border, padding, type and submit_bg.png gradient (#fff to #e3e3e3
+   over 30px), and its Yes/No colours. */
+a.button,
+button.button {
+	display: inline-block;
+	border: 1px solid #999;
+	padding: 4px 7px;
+	background: #e3e3e3 linear-gradient(#fff, #e3e3e3 30px) no-repeat;
+	color: #444;
+	font-weight: bold;
+	font-family: 'Lucida Grande', Tahoma, Verdana, Arial, sans-serif;
+	font-size: 1.1em;
+	line-height: normal;
+	margin-right: 3px;
+	border-radius: 5px;
+	text-decoration: none;
+	cursor: pointer;
+}
+
+a.button:hover,
+a.button:focus,
+button.button:hover,
+button.button:focus {
+	color: #444;
+	text-decoration: none;
+	border-color: #666;
+}
+
+button.button.button_no,
+button.button.button_no:hover {
+	background: #eca6d6;
+	border: 1px solid #c93e8d;
+	padding: 4px 6px;
+}
+
+/* ---------------------------------------------- the Garrison Connect tab ----- */
+
+/* The one-button forms every action on the tab is made of, kept in line with each other. */
+.events_inline_form {
+	display: inline;
+	margin: 0;
+}
+
+/* A section's title bar carries its actions on the right. */
+.events_connect_section .border_wrapper > div.title {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px 12px;
+}
+
+.events_connect_title_actions {
+	display: inline-flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 14px;
+	font-size: 11px;
+	font-weight: normal;
+}
+
+/* A POST, since a link never acts on its own here, but it is a check rather than a
+   change and sits beside Edit as the lesser of the two - so it reads as one of the Admin
+   CP's links. */
+.events_connect_section input.events_link_button {
+	font: inherit;
+	padding: 0;
+	color: #0072bc;
+	background: none;
+	border: 0;
+	cursor: pointer;
+}
+
+.events_connect_section input.events_link_button:hover,
+.events_connect_section input.events_link_button:focus {
+	text-decoration: underline;
+}
+
+.events_connect_section input.events_link_button:focus-visible {
+	outline: 2px solid #0072bc;
+	outline-offset: 2px;
+}
+
+/* This Garrison is reference rather than something to act on, so its bar is grey. */
+.events_connect_garrison .border_wrapper > div.title {
+	color: #333;
+	background: #e6e6e6 linear-gradient(#f7f7f7, #dcdcdc);
+	border-bottom-color: #c4c4c4;
+}
+
+.events_connect_summary {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 12px 32px;
+	padding: 12px 14px;
+	background: #fff;
+}
+
+.events_connect_logo_cell {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+
+.events_connect_logo {
+	flex: none;
+	box-sizing: border-box;
+	width: 56px;
+	height: 56px;
+	object-fit: contain;
+}
+
+.events_connect_logo_none {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	font-size: 10px;
+	color: #999;
+	border: 1px dashed #bbb;
+	border-radius: 4px;
+}
+
+.events_connect_muted {
+	max-width: 170px;
+	font-size: 11px;
+	color: #777;
+}
+
+.events_connect_fact {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.events_connect_fact_label {
+	font-size: 11px;
+	color: #777;
+}
+
+.events_connect_fact_value {
+	font-weight: bold;
+}
+
+/* Another board's logo beside its name, on a request and on its page. */
+.events_connect_peer {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.events_connect_peer_logo {
+	flex: none;
+	width: 32px;
+	height: 32px;
+	object-fit: contain;
+}
+
+/* How many requests are waiting, on the section's title. */
+.events_connect_count {
+	display: inline-block;
+	min-width: 8px;
+	margin-left: 6px;
+	padding: 1px 6px;
+	font-size: 11px;
+	line-height: 16px;
+	text-align: center;
+	vertical-align: middle;
+	color: #5c4600;
+	background: #ffd84d;
+	border-radius: 9px;
+}
+
+.events_connect_section tr.events_connect_waiting > td {
+	background: #fffbe0;
+}
+
+/* The reject dialog's reason box and its choice. */
+.events_modal_field textarea {
+	box-sizing: border-box;
+	width: 100%;
+	padding: 5px 6px;
+	border: 1px solid #bcbcbc;
+	border-radius: 4px;
+	resize: vertical;
+}
+
+.events_modal_hint {
+	display: block;
+	margin-top: 3px;
+	font-size: 11px;
+	color: #777;
+}
+
+.events_modal_choices {
+	min-width: 0;
+	padding: 0;
+	background: none;
+	border: 0;
+}
+
+.events_modal_choices legend {
+	margin-bottom: 4px;
+	padding: 0;
+	font-weight: bold;
+}
+
+.events_modal_field.events_modal_choices label {
+	display: flex;
+	align-items: baseline;
+	gap: 6px;
+	margin-bottom: 4px;
+	font-weight: normal;
+}
+
+/* Where another board's events land: their region, an arrow, ours. Default is the row the
+   others fall back on, set apart so it does not read as one of their regions. */
+#connect_regions_in .events_connect_map_default {
+	font-style: italic;
+}
+
+#connect_regions_in .events_connect_map_arrow {
+	font-size: 16px;
+	color: #888;
 }

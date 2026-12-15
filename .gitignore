@@ -1,6 +1,9 @@
 # The MyBB tree is a build artifact: scripts/bootstrap.sh downloads the pinned release
 # and scripts/deploy.sh copies the plugin into it.
 test-forum/
+# The Garrison Connect suite's other boards, copies of test-forum/ (scripts/connect-env.sh).
+test-forum-b/
+test-forum-c/
 
 # Local environment state: the MyBB download cache, database snapshot, clock control
 # file, cached logins and Playwright output.

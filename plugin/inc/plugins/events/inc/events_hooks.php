@@ -574,6 +574,8 @@ function events_hide_threads_in_forum_subscriptions()
                 $lastpost_subject = my_substr($lastpost_subject, 0, 25) . "...";
             }
             $lastpost_link = get_thread_link($forum['lastposttid'], 0, "lastpost");
+            // The avatarep plugin adds {$lastpost_data['lastposteruid']} to this template; core only sets it in build_forumbits().
+            $lastpost_data = array('lastposteruid' => $forum['lastposteruid']);
             eval("\$lastpost = \"" . $templates->get("forumbit_depth2_forum_lastpost") . "\";");
         }
 
@@ -1747,12 +1749,19 @@ function events_send_reminders(&$failures = array())
     $resend_day->modify('-6 days');
     $resend_before = $resend_day->format('Y-m-d 00:00:00');
 
+    // An event's end is a wall clock in its own zone, and another board's event shown here
+    // keeps that board's (events_connect_mirror.php). So the query takes every event that
+    // could have ended in any zone - wall clocks run at most 26 hours apart - and
+    // events_has_ended() decides each in its own: compared with this board's clock, one in
+    // a zone behind it was reminded about before anybody could write the report.
+    $any_zone = events_date('Y-m-d H:i:s', TIME_NOW + 26 * 3600);
+
     $query = $db->query("
         SELECT e.*, tr.id AS report_id, tr.last_reminder_sent
         FROM " . TABLE_PREFIX . "event_plugin_events e
         LEFT JOIN " . TABLE_PREFIX . "event_plugin_troop_reports tr ON e.id = tr.event_id
         WHERE e.status = 'live'
-          AND e.end_date < '" . $db->escape_string($now) . "'
+          AND e.end_date < '" . $db->escape_string($any_zone) . "'
           AND (tr.id IS NULL OR tr.posted_at IS NULL)
           AND (tr.last_reminder_sent IS NULL OR tr.last_reminder_sent < '" . $db->escape_string($resend_before) . "')
     ");
@@ -1763,6 +1772,22 @@ function events_send_reminders(&$failures = array())
     $events = array();
     while($row = $db->fetch_array($query))
     {
+        if(!events_has_ended($row))
+        {
+            continue;
+        }
+
+        // Nor does another board's event with full signups: its report is written on the
+        // board that runs it, and credits members here from there.
+        if(!empty($row['connect_mirror_id']))
+        {
+            require_once MYBB_ROOT . "inc/plugins/events/inc/events_connect.php";
+            if(events_connect_is_full_mirror($row))
+            {
+                continue;
+            }
+        }
+
         if(!events_is_social($row))
         {
             $events[] = $row;
@@ -1797,7 +1822,7 @@ function events_send_reminders(&$failures = array())
         $rsvp_query = $db->query("
             SELECT r.user_id
             FROM " . TABLE_PREFIX . "event_plugin_rsvps r
-            INNER JOIN " . TABLE_PREFIX . "users u ON u.uid = r.user_id
+            INNER JOIN " . TABLE_PREFIX . "users u ON r.source_host = '' AND u.uid = r.user_id
             WHERE r.event_id = " . (int)$event['id'] . "
               AND r.role = 'trooper'
               AND r.status = 'attending'
@@ -1940,6 +1965,7 @@ function events_admin_log_action(&$args)
     }
 
     $edit_link = '<a href="index.php?module=events&amp;action=edit&amp;id={1}">event #{1} ({2})</a>';
+    $connection_link = '<a href="index.php?module=events&amp;action=connect&amp;connect_action=view&amp;id={1}">{2}</a>';
     $strings = array(
         'add'            => 'Created ' . $edit_link,
         'add_frontend'   => 'Created ' . $edit_link . ' from the front end',
@@ -1949,6 +1975,17 @@ function events_admin_log_action(&$args)
         // No link: there is nothing left to open.
         'delete'         => 'Deleted event #{1} ({2})',
         'remove_signup'  => 'Removed {3} from ' . $edit_link . ' - {4}',
+        // Garrison Connect: {1} is the connection's id and {2} the other garrison.
+        'connect_settings' => 'Changed the Garrison Connect settings',
+        'connect_request'  => 'Asked ' . $connection_link . ' to connect',
+        'connect_approve'  => 'Approved the Garrison Connect request from ' . $connection_link,
+        'connect_reject'   => 'Rejected the Garrison Connect request from ' . $connection_link . ' ({3})',
+        'connect_cancel'   => 'Withdrew the Garrison Connect request to ' . $connection_link,
+        'connect_sever'    => 'Disconnected from ' . $connection_link,
+        'connect_unblock'  => 'Unblocked {2} from Garrison Connect',
+        'connect_sending'  => 'Changed what ' . $connection_link . ' is sent',
+        'connect_receiving' => 'Changed where events from ' . $connection_link . ' go',
+        'mirror_remove'    => 'Removed "{3}" from ' . $connection_link . ' from this board',
     );
 
     $action = $args['logitem']['action'];

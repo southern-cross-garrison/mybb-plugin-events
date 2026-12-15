@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { REPO_ROOT } from './config';
+import { currentBoard } from './boards';
 
 /**
  * Run a PHP snippet inside the web container with MyBB booted.
@@ -24,7 +25,10 @@ ${snippet}
 
 	const output = await new Promise<string>((resolve, reject) => {
 		const user = options.user ? ['-u', options.user] : [];
-		const child = spawn('docker', ['compose', 'exec', '-T', ...user, 'web', 'php', '/dev/stdin'], {
+		// The profile names the Garrison Connect suite's other boards, which compose will
+		// not otherwise find; it changes nothing for board A.
+		const service = currentBoard().service;
+		const child = spawn('docker', ['compose', '--profile', 'connect', 'exec', '-T', ...user, service, 'php', '/dev/stdin'], {
 			cwd: REPO_ROOT,
 		});
 

@@ -158,6 +158,10 @@ function events_post_troop_report(array $event, array $author, $content, &$error
 
     events_release_lock($lock);
 
+    // Closed out on every board it was published to as well.
+    require_once MYBB_ROOT . "inc/plugins/events/inc/events_connect_publish.php";
+    events_connect_event_changed($event_id);
+
     return $thread_id;
 }
 
@@ -194,6 +198,19 @@ function events_troop_report_draft(array $event)
 
     foreach($troopers as $attendee)
     {
+        // Another garrison's members, signed up through Garrison Connect, are filed under
+        // their garrison - after this board's own.
+        if($attendee['is_connect'])
+        {
+            $key = 'connect:' . $attendee['unit'];
+            if(!isset($buckets[$key]))
+            {
+                $buckets[$key] = array('title' => $attendee['unit'] . ' Troopers', 'attendees' => array());
+            }
+            $buckets[$key]['attendees'][] = $attendee;
+            continue;
+        }
+
         $groups = events_user_group_ids($attendee);
 
         if($garrison_group && in_array($garrison_group, $groups, true))
@@ -268,7 +285,9 @@ function events_troop_report_roster_line(array $attendee, $with_id = true)
         $parts[] = trim($attendee['preferred_name']);
     }
 
-    $parts[] = $attendee['username'];
+    // As the member is named on this board, which for another garrison's member is their
+    // garrison first: what events_attendance_matches() looks for.
+    $parts[] = isset($attendee['display_name']) ? $attendee['display_name'] : $attendee['username'];
 
     if($with_id && trim($attendee['legion_id']) !== '')
     {

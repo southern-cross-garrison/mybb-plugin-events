@@ -93,6 +93,11 @@ function events_admin_rsvps()
     // width, and what it says about one signup.
     $columns = array(
         'user'     => array("User", 16, function($member) {
+            // A member of another board has no account here to link to.
+            if($member['is_connect'])
+            {
+                return htmlspecialchars_uni($member['display_name']);
+            }
             return "<a href=\"index.php?module=user-users&amp;action=edit&amp;uid=" . $member['uid'] . "\">" . htmlspecialchars_uni($member['username']) . "</a>";
         }),
         'role'     => array("Role", 8, function($member) { return events_role_label($member['role']); }),

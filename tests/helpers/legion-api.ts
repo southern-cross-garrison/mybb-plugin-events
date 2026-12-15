@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { FORUM_DIR, REPO_ROOT } from './config';
+import { REPO_ROOT } from './config';
+import { currentBoard } from './boards';
 
 /**
  * The 501st Legion API stand-in (tests/stubs/legion-api.php).
@@ -10,9 +11,9 @@ import { FORUM_DIR, REPO_ROOT } from './config';
  * board falls back to the costumes on file, which is what every test not about the API
  * relies on.
  */
-const STUB_FILE = path.join(FORUM_DIR, 'e2e-legion-api.php');
-const STUB_DIR = path.join(FORUM_DIR, 'e2e-legion-api');
-const REQUEST_LOG = path.join(STUB_DIR, 'requests.log');
+const stubFile = () => path.join(currentBoard().forumDir, 'e2e-legion-api.php');
+const stubDir = () => path.join(currentBoard().forumDir, 'e2e-legion-api');
+const requestLog = () => path.join(stubDir(), 'requests.log');
 
 export interface LegionApiCostume {
 	costumeName: string;
@@ -24,21 +25,21 @@ export type LegionApiResponse =
 
 /** Put the stub in the forum root with no answers stubbed. Run by global setup. */
 export function installLegionApiStub(): void {
-	fs.copyFileSync(path.join(REPO_ROOT, 'tests', 'stubs', 'legion-api.php'), STUB_FILE);
+	fs.copyFileSync(path.join(REPO_ROOT, 'tests', 'stubs', 'legion-api.php'), stubFile());
 	resetLegionApiStub();
 }
 
 /** Forget every stubbed answer and every logged request. */
 export function resetLegionApiStub(): void {
-	fs.rmSync(STUB_DIR, { recursive: true, force: true });
-	fs.mkdirSync(STUB_DIR, { recursive: true });
+	fs.rmSync(stubDir(), { recursive: true, force: true });
+	fs.mkdirSync(stubDir(), { recursive: true });
 	// Apache writes the request log, and on Linux it is not the user that made the folder.
-	fs.chmodSync(STUB_DIR, 0o777);
+	fs.chmodSync(stubDir(), 0o777);
 }
 
 /** Say what the API answers for one Legion ID (digits, as the plugin requests it). */
 export function stubLegionApi(legionId: number | string, response: LegionApiResponse): void {
-	fs.writeFileSync(path.join(STUB_DIR, `${legionId}.json`), JSON.stringify(response));
+	fs.writeFileSync(path.join(stubDir(), `${legionId}.json`), JSON.stringify(response));
 }
 
 /** A member record carrying these costumes, shaped as the real API returns one. */
@@ -62,8 +63,8 @@ export function legionApiMember(legionId: number, costumes: LegionApiCostume[]):
 
 /** The paths the plugin has requested since the last reset, oldest first. */
 export function legionApiRequests(): string[] {
-	if (!fs.existsSync(REQUEST_LOG)) {
+	if (!fs.existsSync(requestLog())) {
 		return [];
 	}
-	return fs.readFileSync(REQUEST_LOG, 'utf8').split('\n').filter(Boolean);
+	return fs.readFileSync(requestLog(), 'utf8').split('\n').filter(Boolean);
 }

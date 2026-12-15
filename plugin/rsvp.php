@@ -105,6 +105,38 @@ $preapproval_enabled = events_preapproval_enabled();
 $preapproval_requirements = $preapproval_enabled ? events_preapproval_requirements() : null;
 
 /**
+ * Save the current member's signup, wherever it is decided.
+ *
+ * On another board's event with full signups (Garrison Connect) it is sent to that board,
+ * which decides it and sends back who is going; anything it refuses is said here, in its
+ * words, and nothing is changed.
+ *
+ * @param array $event
+ * @param array $role_days
+ * @param array $costumes
+ * @return bool|string As events_save_signup()
+ */
+function events_rsvp_save(array $event, array $role_days, array $costumes)
+{
+    global $mybb;
+
+    if(events_is_full_mirror_event($event))
+    {
+        require_once MYBB_ROOT . "inc/plugins/events/inc/events_connect_signups.php";
+
+        $sent = events_connect_submit_signup($event, $mybb->user['uid'], $role_days, $costumes);
+        if($sent !== true)
+        {
+            error(htmlspecialchars_uni($sent));
+        }
+
+        return true;
+    }
+
+    return events_save_signup($event['id'], $mybb->user['uid'], $role_days, $costumes);
+}
+
+/**
  * The text of a stored preapproval costume, or null for a costume from the profile.
  *
  * @param string $costume
@@ -572,7 +604,7 @@ if($mybb->request_method === 'post')
         {
             // An empty intent is every role dropped, so this deletes the signup's rows
             // along with their days and costumes.
-            if(!events_save_signup($event_id, $mybb->user['uid'], array(), array()))
+            if(!events_rsvp_save($event, array(), array()))
             {
                 error("Your signup is still being saved from another request. Please try again in a moment.");
             }
@@ -605,7 +637,7 @@ if($mybb->request_method === 'post')
         }
         else
         {
-            $saved = events_save_signup($event_id, $mybb->user['uid'], $role_days, $signup_costumes);
+            $saved = events_rsvp_save($event, $role_days, $signup_costumes);
             if($saved === 'excluded')
             {
                 error(events_signup_lock_message('excluded'));
@@ -1136,6 +1168,15 @@ elseif($rsvp_step === 'confirm')
     // Said again where it matters most, right above the button: confirming here does not
     // sign anybody up with the unit that runs the event.
     $rsvp_body .= events_unit_notice_html($event, 'rsvp_unit_notice');
+
+    // Signing up to another board's event sends that board what its coordinators need on
+    // the day, which a member is told before they agree to it.
+    $rsvp_unit = events_event_unit($event);
+    if($rsvp_unit !== null && $rsvp_unit['mode'] === 'full')
+    {
+        $rsvp_body .= '<p class="events_notice" id="rsvp_connect_consent">Signing up shares your contact details with '
+            . htmlspecialchars_uni($rsvp_unit['unit']) . '.</p>';
+    }
 }
 
 $events_print_header = events_print_header($rsvp_page_title, array($event['title']));

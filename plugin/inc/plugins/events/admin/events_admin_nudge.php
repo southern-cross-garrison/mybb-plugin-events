@@ -49,7 +49,7 @@ function events_nudge_last_troops(array $uids)
     $query = $db->query("
         SELECT a.user_id, e.id, e.title, e.start_date
         FROM " . events_attendance_from() . "
-        WHERE a.user_id IN (" . implode(',', $uids) . ")
+        WHERE a.source_host = '' AND a.user_id IN (" . implode(',', $uids) . ")
         ORDER BY e.start_date DESC, e.id DESC
     ");
     while($row = $db->fetch_array($query))
@@ -119,7 +119,7 @@ function events_nudge_events_for(array $events, $uid, $limit = 3)
 
     $signed_up = array();
     $query = $db->simple_select("event_plugin_rsvps", "DISTINCT event_id",
-        "user_id = " . (int)$uid . " AND event_id IN (" . implode(',', $ids) . ")");
+        "source_host = '' AND user_id = " . (int)$uid . " AND event_id IN (" . implode(',', $ids) . ")");
     while($row = $db->fetch_array($query))
     {
         $signed_up[(int)$row['event_id']] = true;
@@ -205,7 +205,8 @@ function events_admin_nudge_links(array $rows, $report_url)
     $uids = array();
     foreach($rows as $row)
     {
-        if($row['username'] !== null && $row['username'] !== '')
+        // A member of another board is nudged by their own board, if at all.
+        if($row['username'] !== null && $row['username'] !== '' && (!isset($row['source_host']) || $row['source_host'] === ''))
         {
             $uids[] = (int)$row['user_id'];
         }

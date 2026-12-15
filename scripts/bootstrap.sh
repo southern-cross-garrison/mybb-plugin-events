@@ -10,8 +10,9 @@ FRESH=0
 
 if [ "$FRESH" = "1" ]; then
     log "Tearing down existing environment"
-    dc down -v --remove-orphans >/dev/null 2>&1 || true
+    dc --profile connect down -v --remove-orphans >/dev/null 2>&1 || true
     rm -rf "$FORUM_DIR" "$SNAPSHOT_FILE"
+    for board in $CONNECT_BOARDS; do rm -rf "$(connect_forum_dir "$board")"; done
 fi
 
 reset_faketime
