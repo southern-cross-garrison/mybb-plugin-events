@@ -4,6 +4,28 @@ import starlight from '@astrojs/starlight';
 import starlightThemeVintage from 'starlight-theme-vintage';
 import starlightImageZoom from 'starlight-image-zoom';
 
+/**
+ * In `pnpm dev`, screenshots are served from /_image?href=... with a year-long
+ * Cache-Control. That URL is the file's path and size, not its content, and a retaken
+ * screenshot is usually the same size - so the browser kept showing the old picture after
+ * `pnpm screenshots` rewrote it. Dev only: a build names each image by its content hash.
+ */
+const freshDevImages = {
+	name: 'fresh-dev-images',
+	hooks: {
+		'astro:server:setup': ({ server }) => {
+			server.middlewares.use((req, res, next) => {
+				if (req.url?.startsWith('/_image')) {
+					const setHeader = res.setHeader.bind(res);
+					res.setHeader = (name, value) =>
+						setHeader(name, name.toLowerCase() === 'cache-control' ? 'no-cache' : value);
+				}
+				next();
+			});
+		},
+	},
+};
+
 // Published by .github/workflows/docs.yml to GitHub Pages, served on the garrison's own
 // domain (set under the repo's Settings -> Pages -> Custom domain, with a CNAME record in
 // 501scg.org's DNS). It is the root of that domain, so there is no `base`.
@@ -11,6 +33,7 @@ export default defineConfig({
 	site: 'https://events-guide.501scg.org',
 
 	integrations: [
+		freshDevImages,
 		starlight({
 			title: 'Events Guide',
 			description: 'How to use the events system on the Southern Cross Garrison forums.',

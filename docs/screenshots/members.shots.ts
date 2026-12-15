@@ -470,7 +470,8 @@ test.describe('members: invited wranglers, arrival times and props', () => {
 			await page.locator('#signup_role_wrangler').check();
 			await page.locator('#signup_bring_guests').check();
 			await page.locator('#guest_0_name').fill('Jane Smith');
-			await ring(page.locator('#guest_0_wwcc'));
+			await page.locator('#guest_0_wwcc').fill('WWC1234567E, expires 05/2028');
+			await ring(page.locator('.signup_guest[data-guest-index="0"]'));
 			await shot(page.locator('#rsvp_page'), 'members/invite-wranglers-wwcc');
 		} finally {
 			await restore();

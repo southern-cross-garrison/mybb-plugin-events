@@ -266,17 +266,17 @@ echo events_troop_report_draft(events_get_event(${eventId}));
 		await page.locator('#signup_bring_guests').check();
 		await page.locator('#guest_0_name').fill('Jane Smith');
 		await page.locator('#rsvp_submit').click();
-		await expect(page.locator('#rsvp_errors')).toContainText('Please enter a WWCC for each wrangler you are inviting.');
+		await expect(page.locator('#rsvp_errors')).toContainText('Please enter a WWCC number and expiry for each wrangler you are inviting.');
 
 		await signUpThroughWizard(page, eventId, {
 			role: 'wrangler',
-			guests: [{ name: 'Jane Smith', wwcc: 'WWCC-9001' }],
+			guests: [{ name: 'Jane Smith', wwcc: 'WWC9001 exp 2028-05' }],
 		});
-		expect((await getGuests(eventId, 'trooper1'))[0].wwcc).toBe('WWCC-9001');
+		expect((await getGuests(eventId, 'trooper1'))[0].wwcc).toBe('WWC9001 exp 2028-05');
 
 		await loginAs(page, 'gec');
 		await page.goto(`/event.php?id=${eventId}&action=attendance`);
-		await expect(page.locator('tbody.attendee_group[data-guest] .attendee_wwcc')).toHaveText('WWCC-9001');
+		await expect(page.locator('tbody.attendee_group[data-guest] .attendee_wwcc')).toHaveText('WWC9001 exp 2028-05');
 	});
 
 	test('guests come on the member’s days', async ({ page }) => {

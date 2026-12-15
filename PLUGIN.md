@@ -629,7 +629,9 @@ sign up, on any troop that allows it. It is set up in **Event Management -> Sett
 
 On the attendance step, a member who can invite ticks **I am bringing wranglers who are
 not on the forum** and types a name for each. Only a name is asked for. On an event that
-requires a WWCC, each invited wrangler needs their own number as well. The attendance
+requires a WWCC, each invited wrangler also needs their own: one box, labelled for the
+number and its expiry (**WWCC Number and Expiry**, with the board's check name), kept as
+typed. The attendance
 sheet shows the inviting member's mobile and emergency contact on the wrangler's row,
 with **Guest of** and the member's username where a username would be.
 
@@ -1156,7 +1158,7 @@ All tables use the `mybb_event_plugin_` prefix:
   with no days, it has no claims and the row's status is the whole answer
 - `event_plugin_rsvp_costumes` - Costumes per RSVP
 - `event_plugin_rsvp_guests` - Invited wranglers: one row each, naming the member who
-  invited them (always a member of this board), their name, their own WWCC and, on an
+  invited them (always a member of this board), their name, their own WWCC number and expiry as typed and, on an
   event with no days, their place's `status` and `claimed_at`
 - `event_plugin_rsvp_guest_days` - An invited wrangler's claim on each day, like
   `rsvp_days`

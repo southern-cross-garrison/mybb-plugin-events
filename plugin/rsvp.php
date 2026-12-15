@@ -161,7 +161,7 @@ function events_rsvp_guest_errors(array $guests, array $existing, $limit, $requi
         }
         if($requires_wwcc && $guest['wwcc'] === '')
         {
-            $errors['wwcc'] = 'Please enter a ' . events_wwcc_name() . ' for each wrangler you are inviting.';
+            $errors['wwcc'] = 'Please enter a ' . events_wwcc_name() . ' number and expiry for each wrangler you are inviting.';
         }
         if(!$guest['id'])
         {
@@ -1228,7 +1228,7 @@ if($rsvp_step === 'attendance')
     // so emptying one is how a guest is taken off.
     if($guest_slots > 0)
     {
-        $wwcc_label = htmlspecialchars_uni(events_wwcc_name());
+        $wwcc_label = htmlspecialchars_uni(events_wwcc_name()) . ' Number and Expiry';
         $rows = '';
         for($index = 0; $index < $guest_slots; $index++)
         {

@@ -13,9 +13,10 @@ import eventForm from '../../../assets/screenshots/admins/invited-wranglers-even
 import rsvps from '../../../assets/screenshots/admins/invited-wranglers-rsvps.png';
 
 Members often bring friends along to help on the day, and those friends usually have no
-forum account. With invited wranglers turned on, a garrison member can name them when they
-sign up. Each one takes a wrangler place, so the coordinator knows who's coming and the
-attendance sheet has a way to reach them.
+forum account. With invited wranglers turned on, a garrison member can add them as a guest when they
+sign up. They're treated like any other wrangler: each takes a wrangler place, counts
+towards the event's limit and joins the waitlist when it's full. The coordinator knows
+who's coming, and the attendance sheet has a way to reach them.
 
 ## Turn it on
 
@@ -54,8 +55,8 @@ list if they have a place, or in the waitlist in queue order if they don't.
 <Image src={rsvps} alt="Two invited wranglers on the RSVPs tab, one with a place and one on the waitlist" />
 
 On the [attendance sheet](../../coordinators/attendance-sheet/#invited-wranglers), their row
-has the member's mobile and emergency contact, and their own WWCC number if the event needs
-one.
+has the member's mobile and emergency contact, and their own WWCC number and expiry if the
+event needs one.
 
 ## How places work
 
@@ -69,18 +70,22 @@ one.
 
 ## Troop credit and reports
 
-Invited wranglers have no account, so they're never counted on **Reports** or My Troops.
+Invited wranglers have no account, so they're not counted on **Reports** or My Troops.
 The troop report draft lists them under **Wranglers** as `Jane Smith - guest of trooper1`.
-That line doesn't credit the member who brought them. Members are only credited for the
-lists they're on themselves.
+Members are only credited for the lists they're on themselves.
 
 ## Turning it off
 
 Setting **Members Can Invite Additional Wranglers** to **No**, unticking an event's box, or
 lowering **Invited Wranglers per Member** stops new invitations. Invited wranglers who are
-already signed up stay.
+already signed up stay. To take one off, the member who brought them can update their
+signup, or a coordinator can remove that member, which removes all of their invited
+wranglers too.
 
 <Aside>
   Invited wranglers aren't sent to boards connected through
-  [Garrison Connect](../garrison-connect/), and events from another board can't take them.
+  [Garrison Connect](../garrison-connect/), and events from
+  another board can't take them. The intention here is that while you may trust
+  your own members to bring random wranglers, it's unlikely to be the case across borders.
+  Let us know if you want support for this as it can be added.
 </Aside>
