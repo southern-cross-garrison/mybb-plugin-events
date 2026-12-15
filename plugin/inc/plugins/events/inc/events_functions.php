@@ -117,6 +117,201 @@ function events_event_bans_props($event)
 }
 
 /**
+ * The most invited wranglers the board can allow each member: the settings page refuses
+ * anything above it, and the signup form draws a box for each.
+ */
+define('EVENTS_GUESTS_MAX_LIMIT', 20);
+
+/**
+ * The longest name an invited wrangler can be given, which is what the column holds.
+ */
+define('EVENTS_GUEST_NAME_MAX_LENGTH', 100);
+
+/**
+ * Whether the board has the invited wranglers' tables: one that has not been re-activated
+ * since the upgrade adding them has not, and has no guests to read. Asked once a request,
+ * since the queues are read on every signup page.
+ *
+ * @return bool
+ */
+function events_guest_tables_exist()
+{
+    global $db;
+    static $exists = null;
+
+    if($exists === null)
+    {
+        $exists = (bool)$db->table_exists("event_plugin_rsvp_guest_days");
+    }
+
+    return $exists;
+}
+
+/**
+ * Whether the board lets members invite wranglers who have no forum account.
+ *
+ * @return bool
+ */
+function events_guests_enabled()
+{
+    return (string)events_get_setting('guests_enabled') === '1';
+}
+
+/**
+ * How many wranglers each member can invite to an event.
+ *
+ * @return int
+ */
+function events_guests_max()
+{
+    return max(0, min(EVENTS_GUESTS_MAX_LIMIT, (int)events_get_setting('guests_max')));
+}
+
+/**
+ * Whether a new event starts with invited wranglers allowed.
+ *
+ * @return bool
+ */
+function events_guests_default()
+{
+    return events_guests_enabled() && (string)events_get_setting('guests_default') === '1';
+}
+
+/**
+ * Whether new invited wranglers can be signed up to an event.
+ *
+ * A troop only: a social event has no wranglers. Never another board's event, whose
+ * signups that board decides and which knows nothing of this board's guests. Read
+ * defensively, since a board that has not run the upgrade adding the column has no key.
+ *
+ * Only ever about inviting more. Guests already signed up keep their places whatever
+ * the board or the event says now.
+ *
+ * @param array $event
+ * @return bool
+ */
+function events_event_allows_guests($event)
+{
+    return events_guests_enabled()
+        && !empty($event['guests_allowed'])
+        && !events_is_social($event)
+        && empty($event['connect_mirror_id']);
+}
+
+/**
+ * Whether a member is in the Garrison Members Group, which is who may invite wranglers.
+ *
+ * @param int|null $user_id
+ * @return bool
+ */
+function events_is_garrison_member($user_id = null)
+{
+    $group = (int)events_get_setting('garrison_members_group');
+    $user = events_get_user($user_id);
+    if($group <= 0 || empty($user['uid']))
+    {
+        return false;
+    }
+
+    return in_array($group, events_user_group_ids($user), true);
+}
+
+/**
+ * How many invited wranglers a member may hold on an event: the board's maximum if they
+ * can invite any, and 0 if not.
+ *
+ * @param array $event
+ * @param int|null $user_id
+ * @return int
+ */
+function events_guest_limit($event, $user_id = null)
+{
+    if(!events_event_allows_guests($event) || !events_is_garrison_member($user_id))
+    {
+        return 0;
+    }
+
+    return events_guests_max();
+}
+
+/**
+ * The wranglers a member has invited to an event, in the order they were invited.
+ *
+ * @param int $event_id
+ * @param int|null $user_id
+ * @return array list of array(id, name, wwcc, status, claimed_at, days (int[]), day_status (day id => status))
+ */
+function events_get_user_guests($event_id, $user_id = null)
+{
+    global $db, $mybb;
+
+    $uid = $user_id === null ? (int)$mybb->user['uid'] : (int)$user_id;
+    if($uid <= 0 || !events_guest_tables_exist())
+    {
+        return array();
+    }
+
+    $guests = array();
+    $query = $db->simple_select("event_plugin_rsvp_guests", "id, name, wwcc, status, claimed_at",
+        "event_id = " . (int)$event_id . " AND user_id = " . $uid, array('order_by' => 'claimed_at, id'));
+    while($row = $db->fetch_array($query))
+    {
+        $guests[(int)$row['id']] = array(
+            'id'         => (int)$row['id'],
+            'name'       => $row['name'],
+            'wwcc'       => $row['wwcc'],
+            'status'     => $row['status'] === 'waitlisted' ? 'waitlisted' : 'attending',
+            'claimed_at' => $row['claimed_at'],
+            'days'       => array(),
+            'day_status' => array(),
+        );
+    }
+
+    if($guests)
+    {
+        $query = $db->simple_select("event_plugin_rsvp_guest_days", "guest_id, event_day_id, status",
+            "guest_id IN (" . implode(',', array_keys($guests)) . ")");
+        while($row = $db->fetch_array($query))
+        {
+            $guests[(int)$row['guest_id']]['days'][] = (int)$row['event_day_id'];
+            $guests[(int)$row['guest_id']]['day_status'][(int)$row['event_day_id']] = $row['status'];
+        }
+    }
+
+    return array_values($guests);
+}
+
+/**
+ * Delete invited wranglers and their day claims.
+ *
+ * @param string $where A WHERE clause over event_plugin_rsvp_guests
+ * @return void
+ */
+function events_delete_guests_where($where)
+{
+    global $db;
+
+    if(!events_guest_tables_exist())
+    {
+        return;
+    }
+
+    $ids = array();
+    $query = $db->simple_select("event_plugin_rsvp_guests", "id", $where);
+    while($row = $db->fetch_array($query))
+    {
+        $ids[] = (int)$row['id'];
+    }
+
+    if($ids)
+    {
+        $in = implode(',', $ids);
+        $db->delete_query("event_plugin_rsvp_guest_days", "guest_id IN (" . $in . ")");
+        $db->delete_query("event_plugin_rsvp_guests", "id IN (" . $in . ")");
+    }
+}
+
+/**
  * The timezone every date the plugin stores is written and read in.
  *
  * Nothing the plugin stores carries an offset: an event's start, its signup cutoff, the
@@ -1618,7 +1813,8 @@ function events_has_rsvped($event_id, $user_id = null, $role = 'trooper')
 }
 
 /**
- * How many people have signed up to an event in a given role?
+ * How many people have signed up to an event in a given role? Invited wranglers count
+ * as wranglers.
  *
  * @param int $event_id
  * @param string|null $role null counts every role
@@ -1634,10 +1830,21 @@ function events_rsvp_count($event_id, $role = 'trooper')
         $where .= " AND role = '" . $db->escape_string(events_rsvp_role($role)) . "'";
     }
 
-    return (int)$db->fetch_field(
+    $count = (int)$db->fetch_field(
         $db->simple_select("event_plugin_rsvps", "COUNT(*) AS rsvps", $where),
         "rsvps"
     );
+
+    // Invited wranglers hold wrangler places of their own.
+    if(($role === null || events_rsvp_role($role) === 'wrangler') && events_guest_tables_exist())
+    {
+        $count += (int)$db->fetch_field(
+            $db->simple_select("event_plugin_rsvp_guests", "COUNT(*) AS guests", "event_id = " . (int)$event_id . " AND status = 'attending'"),
+            "guests"
+        );
+    }
+
+    return $count;
 }
 
 /**
@@ -1855,6 +2062,8 @@ function events_troop_report_lock($event_id)
  * @param int $user_id
  * @param array $role_days role => array of event_day_id (empty array for an event with no days)
  * @param array $costumes
+ * @param array|null $guests The wranglers the member is inviting, as events_write_guests()
+ *                           takes them; null leaves the ones they have as they are
  * The member's exclusion is read again once the lock is held, because the page checked it
  * before the lock was taken and events_save_event() writes exclusions under this same
  * lock: a member excluded while their form was open is refused here rather than left
@@ -1864,7 +2073,7 @@ function events_troop_report_lock($event_id)
  *                     'excluded' if the member has been excluded - nothing is written
  *                     in either case
  */
-function events_save_signup($event_id, $user_id, array $role_days, array $costumes)
+function events_save_signup($event_id, $user_id, array $role_days, array $costumes, $guests = null)
 {
     global $db;
 
@@ -1890,7 +2099,7 @@ function events_save_signup($event_id, $user_id, array $role_days, array $costum
         return 'excluded';
     }
 
-    events_write_signup($event_id, $member['key'], $role_days, $costumes);
+    events_write_signup($event_id, $member['key'], $role_days, $costumes, $guests);
     $moves = events_rebalance_waitlist($event_id);
     events_release_lock($lock);
 
@@ -1914,9 +2123,10 @@ function events_save_signup($event_id, $user_id, array $role_days, array $costum
  * @param int $user_id
  * @param array $role_days
  * @param array $costumes
+ * @param array|null $guests See events_write_guests()
  * @return void
  */
-function events_write_signup($event_id, $user_id, array $role_days, array $costumes)
+function events_write_signup($event_id, $user_id, array $role_days, array $costumes, $guests = null)
 {
     global $db;
 
@@ -2008,6 +2218,156 @@ function events_write_signup($event_id, $user_id, array $role_days, array $costu
             }
         }
     }
+
+    // Only this board's members invite anybody.
+    if($member['host'] === '' && $event)
+    {
+        events_write_guests($event, $member['uid'], $role_days, $guests);
+    }
+}
+
+/**
+ * Write the wranglers a member has invited, and keep them on the member's days. The body
+ * of events_write_signup(), under the same lock.
+ *
+ * A member's guests are only ever there with the member: a signup with no roles left
+ * takes every one of them with it, whoever withdrew it - the member, a coordinator, an
+ * exclusion, a day the event lost. Otherwise each guest is on every day the member is, in
+ * either role, and claims a day the member adds at the back of that day's queue.
+ *
+ * A guest the member keeps keeps their place, even renamed, for the same reason a member
+ * keeps theirs when changing costume. A new one joins the back of every queue it claims,
+ * after the member's own claims, which have just been written.
+ *
+ * @param array $event
+ * @param int $uid The member who invited them
+ * @param array $role_days The member's whole intent, as events_write_signup() wrote it
+ * @param array|null $guests list of array('id' => an existing guest's, or 0 for a new one, 'name', 'wwcc');
+ *                           null leaves who they are as it is
+ * @return void
+ */
+function events_write_guests(array $event, $uid, array $role_days, $guests)
+{
+    global $db;
+
+    if(!events_guest_tables_exist())
+    {
+        return;
+    }
+
+    $event_id = (int)$event['id'];
+    $uid = (int)$uid;
+    $where = "event_id = " . $event_id . " AND user_id = " . $uid;
+
+    if(empty($role_days))
+    {
+        events_delete_guests_where($where);
+        return;
+    }
+
+    $existing = array();
+    foreach(events_get_user_guests($event_id, $uid) as $guest)
+    {
+        $existing[$guest['id']] = $guest;
+    }
+
+    $now = $db->escape_string(events_date('Y-m-d H:i:s'));
+
+    // Every queue as the member's own claims have left it, and how long each one is: a
+    // claim made now is attending while there is room, and joins the back either way.
+    $queues = events_signup_queues($event_id);
+    $cap = events_event_cap($event, 'wrangler');
+    $lengths = array();
+    $claim_status = function($place) use ($queues, $cap, &$lengths)
+    {
+        if(!isset($lengths[$place]))
+        {
+            $lengths[$place] = isset($queues['wrangler'][$place]) ? count($queues['wrangler'][$place]) : 0;
+        }
+
+        $status = ($cap === 0 || $lengths[$place] < $cap) ? 'attending' : 'waitlisted';
+        $lengths[$place]++;
+
+        return $status;
+    };
+
+    // The days the member is on, in either role; none for an event with no days, where a
+    // guest's own row is their place.
+    $member_days = array();
+    foreach($role_days as $day_ids)
+    {
+        foreach($day_ids as $day_id)
+        {
+            $member_days[(int)$day_id] = true;
+        }
+    }
+    $member_days = array_keys($member_days);
+    sort($member_days);
+
+    if($guests !== null)
+    {
+        $kept = array();
+        foreach($guests as $guest)
+        {
+            $name = my_substr(trim((string)(isset($guest['name']) ? $guest['name'] : '')), 0, EVENTS_GUEST_NAME_MAX_LENGTH);
+            $wwcc = my_substr(trim((string)(isset($guest['wwcc']) ? $guest['wwcc'] : '')), 0, 64);
+            if($name === '')
+            {
+                continue;
+            }
+
+            $id = isset($guest['id']) ? (int)$guest['id'] : 0;
+            if($id && isset($existing[$id]) && !isset($kept[$id]))
+            {
+                $db->update_query("event_plugin_rsvp_guests", array(
+                    'name' => $db->escape_string($name),
+                    'wwcc' => $db->escape_string($wwcc),
+                ), "id = " . $id);
+                $kept[$id] = true;
+                continue;
+            }
+
+            $id = (int)$db->insert_query("event_plugin_rsvp_guests", array(
+                'event_id'   => $event_id,
+                'user_id'    => $uid,
+                'name'       => $db->escape_string($name),
+                'wwcc'       => $db->escape_string($wwcc),
+                'status'     => empty($member_days) ? $claim_status(0) : 'attending',
+                'claimed_at' => $now,
+            ));
+            $existing[$id] = array('id' => $id, 'days' => array());
+            $kept[$id] = true;
+        }
+
+        $gone = array_diff(array_keys($existing), array_keys($kept));
+        if($gone)
+        {
+            events_delete_guests_where($where . " AND id IN (" . implode(',', array_map('intval', $gone)) . ")");
+            $existing = array_intersect_key($existing, $kept);
+        }
+    }
+
+    // In the order they were invited, so guests claiming the same day at once queue that way.
+    ksort($existing);
+    foreach($existing as $guest_id => $guest)
+    {
+        $dropped = array_diff($guest['days'], $member_days);
+        if($dropped)
+        {
+            $db->delete_query("event_plugin_rsvp_guest_days", "guest_id = " . (int)$guest_id
+                . " AND event_day_id IN (" . implode(',', array_map('intval', $dropped)) . ")");
+        }
+
+        foreach(array_diff($member_days, $guest['days']) as $day_id)
+        {
+            $db->insert_query("event_plugin_rsvp_guest_days", array(
+                'guest_id'     => (int)$guest_id,
+                'event_day_id' => (int)$day_id,
+                'status'       => $claim_status((int)$day_id),
+                'claimed_at'   => $now,
+            ));
+        }
+    }
 }
 
 /**
@@ -2039,8 +2399,19 @@ function events_event_cap(array $event, $role)
  * never the signup's, which says when the member first signed up, not when they claimed
  * this day.
  *
+ * Invited wranglers (events_get_user_guests()) are in the wrangler queues too, each in a
+ * place of their own. Their claims are in tables of their own, so an id cannot order a
+ * guest's claim against a member's. A guest is claimed straight after the member who
+ * invited them, in the same save, so within one second a guest sorts directly behind the
+ * last claim (any role) its member made on that place in that second - ahead of a member
+ * who signed up later in the same second - and behind every member's claim if its
+ * member made none then. Guests tied on that are in the order of their own ids. A
+ * guest's entry is keyed 'guest:<id>' rather than by the member who invited them, whose
+ * own place it is not, and names that member as host_member.
+ *
  * @param int $event_id
- * @return array role => place => list of array(rsvp_id, uid, status, claimed_at)
+ * @return array role => place => list of array(rsvp_id, uid, host, member, status, claimed_at,
+ *               guest_id, host_member, name) - guest_id is 0 for a member's own claim
  */
 function events_signup_queues($event_id)
 {
@@ -2049,8 +2420,12 @@ function events_signup_queues($event_id)
     $event_id = (int)$event_id;
     $queues = array_fill_keys(events_rsvp_roles(), array());
 
+    // place => member => claimed_at => the last claim they made on it in that second, which
+    // is where a guest they invited then stands.
+    $member_claims = array();
+
     $query = $db->query("
-        SELECT r.id AS rsvp_id, r.user_id, r.source_host, r.role, d.event_day_id, d.status, d.claimed_at
+        SELECT r.id AS rsvp_id, r.user_id, r.source_host, r.role, d.id AS claim_id, d.event_day_id, d.status, d.claimed_at
         FROM " . TABLE_PREFIX . "event_plugin_rsvps r
         INNER JOIN " . TABLE_PREFIX . "event_plugin_rsvp_days d ON d.rsvp_id = r.id
         WHERE r.event_id = " . $event_id . "
@@ -2058,14 +2433,9 @@ function events_signup_queues($event_id)
     ");
     while($row = $db->fetch_array($query))
     {
-        $queues[events_rsvp_role($row['role'])][(int)$row['event_day_id']][] = array(
-            'rsvp_id'    => (int)$row['rsvp_id'],
-            'uid'        => (int)$row['user_id'],
-            'host'       => $row['source_host'],
-            'member'     => events_member_key($row['source_host'], $row['user_id']),
-            'status'     => $row['status'],
-            'claimed_at' => $row['claimed_at'],
-        );
+        $entry = events_queue_entry($row, (int)$row['claim_id'], $row['claimed_at']);
+        $queues[events_rsvp_role($row['role'])][(int)$row['event_day_id']][] = $entry;
+        $member_claims[(int)$row['event_day_id']][$entry['member']][$row['claimed_at']] = (int)$row['claim_id'];
     }
 
     $query = $db->query("
@@ -2077,17 +2447,146 @@ function events_signup_queues($event_id)
     ");
     while($row = $db->fetch_array($query))
     {
-        $queues[events_rsvp_role($row['role'])][0][] = array(
-            'rsvp_id'    => (int)$row['rsvp_id'],
-            'uid'        => (int)$row['user_id'],
-            'host'       => $row['source_host'],
-            'member'     => events_member_key($row['source_host'], $row['user_id']),
-            'status'     => $row['status'],
-            'claimed_at' => $row['rsvp_date'],
-        );
+        $entry = events_queue_entry($row, (int)$row['rsvp_id'], $row['rsvp_date']);
+        $queues[events_rsvp_role($row['role'])][0][] = $entry;
+        $member_claims[0][$entry['member']][$row['rsvp_date']] = (int)$row['rsvp_id'];
+    }
+
+    if(!events_guest_tables_exist())
+    {
+        return $queues;
+    }
+
+    $guest_places = array();
+
+    $query = $db->query("
+        SELECT g.id AS guest_id, g.user_id, g.name, d.id AS claim_id, d.event_day_id, d.status, d.claimed_at
+        FROM " . TABLE_PREFIX . "event_plugin_rsvp_guests g
+        INNER JOIN " . TABLE_PREFIX . "event_plugin_rsvp_guest_days d ON d.guest_id = g.id
+        WHERE g.event_id = " . $event_id . "
+        ORDER BY d.claimed_at ASC, d.id ASC
+    ");
+    while($row = $db->fetch_array($query))
+    {
+        $guest_places[(int)$row['event_day_id']][] = events_guest_queue_entry($row, (int)$row['claim_id'], $row['claimed_at']);
+    }
+
+    $query = $db->query("
+        SELECT g.id AS guest_id, g.user_id, g.name, g.status, g.claimed_at
+        FROM " . TABLE_PREFIX . "event_plugin_rsvp_guests g
+        WHERE g.event_id = " . $event_id . "
+          AND NOT EXISTS (SELECT 1 FROM " . TABLE_PREFIX . "event_plugin_rsvp_guest_days d WHERE d.guest_id = g.id)
+        ORDER BY g.claimed_at ASC, g.id ASC
+    ");
+    while($row = $db->fetch_array($query))
+    {
+        $guest_places[0][] = events_guest_queue_entry($row, (int)$row['guest_id'], $row['claimed_at']);
+    }
+
+    foreach($guest_places as $place => $guests)
+    {
+        foreach($guests as $index => $guest)
+        {
+            $guests[$index]['tie'] = isset($member_claims[$place][$guest['host_member']][$guest['claimed_at']])
+                ? $member_claims[$place][$guest['host_member']][$guest['claimed_at']]
+                : PHP_INT_MAX;
+        }
+        $queue = isset($queues['wrangler'][$place]) ? $queues['wrangler'][$place] : array();
+        $queues['wrangler'][$place] = events_merge_queue($queue, $guests);
     }
 
     return $queues;
+}
+
+/**
+ * One member's claim, as events_signup_queues() lists it.
+ *
+ * @param array $row user_id, source_host, rsvp_id, status
+ * @param int $claim_id What orders it within its second
+ * @param string $claimed_at
+ * @return array
+ */
+function events_queue_entry(array $row, $claim_id, $claimed_at)
+{
+    $member = events_member_key($row['source_host'], $row['user_id']);
+
+    return array(
+        'rsvp_id'     => (int)$row['rsvp_id'],
+        'uid'         => (int)$row['user_id'],
+        'host'        => $row['source_host'],
+        'member'      => $member,
+        'status'      => $row['status'],
+        'claimed_at'  => $claimed_at,
+        'claim_id'    => (int)$claim_id,
+        'guest_id'    => 0,
+        'host_member' => $member,
+        'name'        => '',
+    );
+}
+
+/**
+ * One invited wrangler's claim, as events_signup_queues() lists it. The member who
+ * invited them is always this board's.
+ *
+ * @param array $row guest_id, user_id, name, status
+ * @param int $claim_id
+ * @param string $claimed_at
+ * @return array
+ */
+function events_guest_queue_entry(array $row, $claim_id, $claimed_at)
+{
+    return array(
+        'rsvp_id'     => 0,
+        'uid'         => (int)$row['user_id'],
+        'host'        => '',
+        'member'      => 'guest:' . (int)$row['guest_id'],
+        'status'      => $row['status'],
+        'claimed_at'  => $claimed_at,
+        'claim_id'    => (int)$claim_id,
+        'guest_id'    => (int)$row['guest_id'],
+        'host_member' => events_member_key('', $row['user_id']),
+        'name'        => $row['name'],
+    );
+}
+
+/**
+ * A place's member claims and guest claims as one queue: by claimed_at, and within a
+ * second each guest directly behind its member's claim (see events_signup_queues()).
+ *
+ * @param array $members One place's member entries
+ * @param array $guests Its guest entries, each with 'tie': the claim id of its member's
+ *                      claim in the same second, PHP_INT_MAX for none
+ * @return array
+ */
+function events_merge_queue(array $members, array $guests)
+{
+    $merged = array_merge($members, $guests);
+    usort($merged, function($a, $b)
+    {
+        $compared = strcmp($a['claimed_at'], $b['claimed_at']);
+        if($compared !== 0)
+        {
+            return $compared;
+        }
+
+        // Where in the second each stands: a member's claim at its own id, a guest just
+        // after its member's.
+        $a_at = $a['guest_id'] ? $a['tie'] : $a['claim_id'];
+        $b_at = $b['guest_id'] ? $b['tie'] : $b['claim_id'];
+        if($a_at !== $b_at)
+        {
+            return $a_at < $b_at ? -1 : 1;
+        }
+
+        if(!$a['guest_id'] !== !$b['guest_id'])
+        {
+            return $a['guest_id'] ? 1 : -1;
+        }
+
+        return $a['claim_id'] < $b['claim_id'] ? -1 : ($a['claim_id'] > $b['claim_id'] ? 1 : 0);
+    });
+
+    return $merged;
 }
 
 /**
@@ -2212,7 +2711,9 @@ function events_full_roles(array $event, $queues = null)
  * @param array $event
  * @param array|null $caps role => maximum, to ask about maximums not yet saved
  * @param array $ignore 'uids' and 'days' a pending save is about to remove
- * @return array list of array(rsvp_id, uid, role, day_id, status) - status is the new one
+ * @return array list of array(rsvp_id, guest_id, name, uid, host, member, role, day_id, status) -
+ *               status is the new one; guest_id is an invited wrangler's (0 for a member's
+ *               own place), whose member is the one who invited them
  */
 function events_waitlist_moves(array $event, $caps = null, array $ignore = array())
 {
@@ -2239,7 +2740,9 @@ function events_waitlist_moves(array $event, $caps = null, array $ignore = array
             $position = 0;
             foreach($queue as $claim)
             {
-                if(in_array($claim['member'], $ignore_members, true))
+                // A member's invited wranglers go with them, so a save removing the
+                // member removes their guests' places too.
+                if(in_array($claim['host_member'], $ignore_members, true))
                 {
                     continue;
                 }
@@ -2250,13 +2753,15 @@ function events_waitlist_moves(array $event, $caps = null, array $ignore = array
                 if($status !== $claim['status'])
                 {
                     $moves[] = array(
-                        'rsvp_id' => $claim['rsvp_id'],
-                        'uid'     => $claim['uid'],
-                        'host'    => $claim['host'],
-                        'member'  => $claim['member'],
-                        'role'    => $role,
-                        'day_id'  => (int)$day_id,
-                        'status'  => $status,
+                        'rsvp_id'  => $claim['rsvp_id'],
+                        'guest_id' => $claim['guest_id'],
+                        'name'     => $claim['name'],
+                        'uid'      => $claim['uid'],
+                        'host'     => $claim['host'],
+                        'member'   => $claim['host_member'],
+                        'role'     => $role,
+                        'day_id'   => (int)$day_id,
+                        'status'   => $status,
                     );
                 }
             }
@@ -2308,7 +2813,19 @@ function events_rebalance_waitlist($event_id)
 
     foreach($moves as $move)
     {
-        if($move['day_id'])
+        if(!empty($move['guest_id']))
+        {
+            if($move['day_id'])
+            {
+                $db->update_query("event_plugin_rsvp_guest_days", array('status' => $move['status']),
+                    "guest_id = " . (int)$move['guest_id'] . " AND event_day_id = " . (int)$move['day_id']);
+            }
+            else
+            {
+                $db->update_query("event_plugin_rsvp_guests", array('status' => $move['status']), "id = " . (int)$move['guest_id']);
+            }
+        }
+        elseif($move['day_id'])
         {
             $db->update_query("event_plugin_rsvp_days", array('status' => $move['status']),
                 "rsvp_id = " . (int)$move['rsvp_id'] . " AND event_day_id = " . (int)$move['day_id']);
@@ -2328,6 +2845,17 @@ function events_rebalance_waitlist($event_id)
           AND EXISTS (SELECT 1 FROM " . TABLE_PREFIX . "event_plugin_rsvp_days d2 WHERE d2.rsvp_id = r.id)
     ");
 
+    // And an invited wrangler's the same way, from their own claims.
+    if(events_guest_tables_exist())
+    {
+        $db->write_query("
+            UPDATE " . TABLE_PREFIX . "event_plugin_rsvp_guests g
+            SET g.status = IF(EXISTS (SELECT 1 FROM " . TABLE_PREFIX . "event_plugin_rsvp_guest_days d WHERE d.guest_id = g.id AND d.status = 'attending'), 'attending', 'waitlisted')
+            WHERE g.event_id = " . $event_id . "
+              AND EXISTS (SELECT 1 FROM " . TABLE_PREFIX . "event_plugin_rsvp_guest_days d2 WHERE d2.guest_id = g.id)
+        ");
+    }
+
     // Every write to an event's signups ends here, so this is where the boards it is
     // published to with full signups are sent who is going now. Under the same lock as
     // the write, so the revision it is sent with is in the order the writes were.
@@ -2343,8 +2871,12 @@ function events_rebalance_waitlist($event_id)
 /**
  * Moves from events_waitlist_moves(), gathered per member.
  *
+ * An invited wrangler's moves are gathered under the member who invited them, in
+ * 'guests', since that member is who hears about them: a guest has no account to tell.
+ *
  * @param array $moves
- * @return array uid => array('promoted' => role => day ids, 'demoted' => role => day ids)
+ * @return array member key => array('uid', 'host', 'promoted' => role => day ids, 'demoted' => role => day ids,
+ *               'guests' => guest id => array('name', 'promoted' => role => day ids, 'demoted' => role => day ids))
  */
 function events_group_waitlist_moves(array $moves)
 {
@@ -2354,14 +2886,51 @@ function events_group_waitlist_moves(array $moves)
         $key = $move['member'];
         if(!isset($members[$key]))
         {
-            $members[$key] = array('uid' => (int)$move['uid'], 'host' => $move['host'], 'promoted' => array(), 'demoted' => array());
+            $members[$key] = array('uid' => (int)$move['uid'], 'host' => $move['host'], 'promoted' => array(), 'demoted' => array(), 'guests' => array());
         }
 
         $kind = $move['status'] === 'attending' ? 'promoted' : 'demoted';
+        if(!empty($move['guest_id']))
+        {
+            $guest_id = (int)$move['guest_id'];
+            if(!isset($members[$key]['guests'][$guest_id]))
+            {
+                $members[$key]['guests'][$guest_id] = array('name' => (string)$move['name'], 'promoted' => array(), 'demoted' => array());
+            }
+            $members[$key]['guests'][$guest_id][$kind][$move['role']][] = (int)$move['day_id'];
+            continue;
+        }
+
         $members[$key][$kind][$move['role']][] = (int)$move['day_id'];
     }
 
     return $members;
+}
+
+/**
+ * Every place one kind of move took from or gave to a member and their invited wranglers.
+ *
+ * @param array $member One entry from events_group_waitlist_moves()
+ * @param string $kind 'promoted' or 'demoted'
+ * @return array list of array('guest' => name, '' for the member's own, 'role', 'day_ids')
+ */
+function events_grouped_move_places(array $member, $kind)
+{
+    $places = array();
+    foreach($member[$kind] as $role => $day_ids)
+    {
+        $places[] = array('guest' => '', 'role' => $role, 'day_ids' => $day_ids);
+    }
+
+    foreach(isset($member['guests']) ? $member['guests'] : array() as $guest)
+    {
+        foreach($guest[$kind] as $role => $day_ids)
+        {
+            $places[] = array('guest' => $guest['name'], 'role' => $role, 'day_ids' => $day_ids);
+        }
+    }
+
+    return $places;
 }
 
 /**
@@ -2442,22 +3011,35 @@ function events_send_waitlist_pms($event_id, array $moves, $from_uid = null, $sk
 
         foreach(array('promoted', 'demoted') as $kind)
         {
-            if(empty($member[$kind]))
+            $moved_places = events_grouped_move_places($member, $kind);
+            if(empty($moved_places))
             {
                 continue;
             }
 
+            // Their invited wranglers are named on their own lines, by the name the member
+            // gave them. Escaped, since the member typed it.
             $places = '';
-            foreach($member[$kind] as $role => $day_ids)
+            $own = false;
+            foreach($moved_places as $place)
             {
-                $role_label = events_role_verb($role);
-                foreach($day_ids as $day_id)
+                $role_label = ($place['guest'] !== '' ? events_escape_bbcode($place['guest']) . " (your guest) - " : "") . events_role_verb($place['role']);
+                $own = $own || $place['guest'] === '';
+                foreach($place['day_ids'] as $day_id)
                 {
                     $places .= "[*]" . $role_label . (isset($day_labels[$day_id]) ? " - " . $day_labels[$day_id] : "") . "\n";
                 }
             }
 
-            if($kind === 'promoted')
+            if($kind === 'promoted' && !$own)
+            {
+                $subject = "Your guest has a place: " . $event['title'];
+                $message = "A place has opened up at [b]" . $title . "[/b], and your invited wrangler has been moved off the waitlist. Now confirmed:\n"
+                    . "[list]\n" . $places . "[/list]\n"
+                    . "If they can no longer make it, please update your signup so the next person on the waitlist gets the place: "
+                    . "[url=" . $url . "]" . $title . "[/url]";
+            }
+            elseif($kind === 'promoted')
             {
                 $subject = "You have a place: " . $event['title'];
                 $message = "A place has opened up at [b]" . $title . "[/b], and you have been moved off the waitlist. You are now confirmed for:\n"
@@ -2468,7 +3050,7 @@ function events_send_waitlist_pms($event_id, array $moves, $from_uid = null, $sk
             else
             {
                 $subject = "Moved to the waitlist: " . $event['title'];
-                $message = "The number of places at [b]" . $title . "[/b] has been reduced, and you have been moved to the waitlist for:\n"
+                $message = "The number of places at [b]" . $title . "[/b] has been reduced, and " . ($own ? "you have" : "your invited wrangler has") . " been moved to the waitlist for:\n"
                     . "[list]\n" . $places . "[/list]\n"
                     . "You keep your place in the queue, ahead of anybody who signed up after you, and will be given a place back automatically as soon as one opens up. "
                     . "[url=" . $url . "]" . $title . "[/url]";
@@ -2663,6 +3245,9 @@ function events_delete_member_data(array $user_ids)
         $db->delete_query("event_plugin_rsvp_costumes", "rsvp_id IN (" . $in . ")");
         $db->delete_query("event_plugin_rsvps", "id IN (" . $in . ")");
     }
+
+    // The wranglers they invited go with them, and free their places the same way.
+    events_delete_guests_where("user_id IN (" . $uids . ")");
 
     foreach(array_keys($event_ids) as $event_id)
     {
@@ -3107,6 +3692,167 @@ function events_get_attendees($event_id, array $filters = array())
     }
 
     return $attendees;
+}
+
+/**
+ * An event's invited wranglers, as rows shaped like events_get_attendees()'s, so a list of
+ * people can show them beside everybody else.
+ *
+ * Kept apart from events_get_attendees() on purpose: that list is what the troop report
+ * counts and the attendance recount reads, and a guest is nobody either of them can
+ * credit. Each row is the guest's own name, with is_guest set and the member who invited
+ * them as host_name. A guest has no account, so the contact details are that member's;
+ * the working with children check is the guest's own.
+ *
+ * @param int $event_id
+ * @param array $filters As events_get_attendees(): day, role, costume, status
+ * @return array
+ */
+function events_get_guests($event_id, array $filters = array())
+{
+    global $db;
+
+    // Nobody invited is in costume, or anything but a wrangler.
+    if(!events_guest_tables_exist() || !empty($filters['costume'])
+        || (!empty($filters['role']) && events_rsvp_role($filters['role']) !== 'wrangler'))
+    {
+        return array();
+    }
+
+    $event_id = (int)$event_id;
+    $status = (isset($filters['status']) && $filters['status'] === 'waitlisted') ? 'waitlisted' : 'attending';
+    $day_id = !empty($filters['day']) ? (int)$filters['day'] : 0;
+
+    $claims = "SELECT guest_id FROM " . TABLE_PREFIX . "event_plugin_rsvp_guest_days WHERE status = '" . $status . "'"
+        . ($day_id ? " AND event_day_id = " . $day_id : "");
+    $where = $day_id
+        ? "g.event_id = " . $event_id . " AND g.id IN (" . $claims . ")"
+        : "g.event_id = " . $event_id . " AND (g.id IN (" . $claims . ")"
+            . " OR (g.status = '" . $status . "' AND NOT EXISTS (SELECT 1 FROM " . TABLE_PREFIX . "event_plugin_rsvp_guest_days nd WHERE nd.guest_id = g.id)))";
+
+    $queued_at = "COALESCE((SELECT MIN(q.claimed_at) FROM " . TABLE_PREFIX . "event_plugin_rsvp_guest_days q"
+        . " WHERE q.guest_id = g.id AND q.status = '" . $status . "'" . ($day_id ? " AND q.event_day_id = " . $day_id : "") . "), g.claimed_at)";
+    $order = $status === 'waitlisted' ? "queued_at ASC, g.id ASC" : "g.name ASC, g.id ASC";
+
+    $query = $db->query("
+        SELECT g.id, g.user_id, g.name, g.wwcc, g.claimed_at, {$queued_at} AS queued_at, u.username, uf.*,
+            (SELECT MAX(hr.id) FROM " . TABLE_PREFIX . "event_plugin_rsvps hr
+             WHERE hr.event_id = g.event_id AND hr.source_host = '' AND hr.user_id = g.user_id) AS host_rsvp_id
+        FROM " . TABLE_PREFIX . "event_plugin_rsvp_guests g
+        LEFT JOIN " . TABLE_PREFIX . "users u ON u.uid = g.user_id
+        LEFT JOIN " . TABLE_PREFIX . "userfields uf ON uf.ufid = g.user_id
+        WHERE {$where}
+        ORDER BY {$order}
+    ");
+
+    $rows = array();
+    while($row = $db->fetch_array($query))
+    {
+        $rows[(int)$row['id']] = $row;
+    }
+
+    if(empty($rows))
+    {
+        return array();
+    }
+
+    $days = array();
+    $day_query = $db->query("
+        SELECT gd.guest_id, ed.id, ed.date, ed.start_time, ed.end_time
+        FROM " . TABLE_PREFIX . "event_plugin_rsvp_guest_days gd
+        INNER JOIN " . TABLE_PREFIX . "event_plugin_event_days ed ON gd.event_day_id = ed.id
+        WHERE gd.guest_id IN (" . implode(',', array_keys($rows)) . ") AND gd.status = '" . $status . "'
+        ORDER BY ed.date ASC
+    ");
+    while($day = $db->fetch_array($day_query))
+    {
+        $guest_id = (int)$day['guest_id'];
+        unset($day['guest_id']);
+        $days[$guest_id][] = $day;
+    }
+
+    $contact_columns = array();
+    foreach(array('mobile', 'emergency_contact') as $field)
+    {
+        $field_id = (int)events_get_setting($field . '_field');
+        $contact_columns[$field] = $field_id ? 'fid' . $field_id : null;
+    }
+
+    $guests = array();
+    foreach($rows as $guest_id => $row)
+    {
+        $guest = array(
+            'rsvp_id'          => 0,
+            'guest_id'         => $guest_id,
+            'is_guest'         => true,
+            'uid'              => (int)$row['user_id'],
+            'host'             => '',
+            'member'           => 'guest:' . $guest_id,
+            'host_member'      => events_member_key('', $row['user_id']),
+            'host_name'        => (string)$row['username'],
+            'host_rsvp_id'     => (int)$row['host_rsvp_id'],
+            'is_connect'       => false,
+            'unit'             => '',
+            'role'             => 'wrangler',
+            'username'         => $row['name'],
+            'display_name'     => $row['name'],
+            'usergroup'        => 0,
+            'additionalgroups' => '',
+            'rsvp_date'        => $row['claimed_at'],
+            'queued_at'        => $row['queued_at'],
+            'status'           => $status,
+            'costumes'         => array(),
+            'days'             => isset($days[$guest_id]) ? $days[$guest_id] : array(),
+            'preferred_name'   => $row['name'],
+            'legion_id'        => '',
+            'wwcc'             => (string)$row['wwcc'],
+        );
+
+        foreach($contact_columns as $field => $column)
+        {
+            $guest[$field] = ($column !== null && isset($row[$column])) ? (string)$row[$column] : '';
+        }
+
+        $guests[] = $guest;
+    }
+
+    return $guests;
+}
+
+/**
+ * usort() comparator putting waitlisted rows - from events_get_attendees() and
+ * events_get_guests(), fetched apart - back into the order of the queue they wait in:
+ * by when they joined it, and within one second each guest behind the member who invited
+ * them, as events_signup_queues() has them. Rows carry signup ids rather than claim ids,
+ * which within one second are in the same order.
+ *
+ * @param array $a
+ * @param array $b
+ * @return int
+ */
+function events_compare_queue_order(array $a, array $b)
+{
+    $compared = strcmp($a['queued_at'], $b['queued_at']);
+    if($compared !== 0)
+    {
+        return $compared;
+    }
+
+    $a_guest = !empty($a['is_guest']);
+    $b_guest = !empty($b['is_guest']);
+    $a_at = $a_guest ? ($a['host_rsvp_id'] ? $a['host_rsvp_id'] : PHP_INT_MAX) : $a['rsvp_id'];
+    $b_at = $b_guest ? ($b['host_rsvp_id'] ? $b['host_rsvp_id'] : PHP_INT_MAX) : $b['rsvp_id'];
+    if($a_at !== $b_at)
+    {
+        return $a_at < $b_at ? -1 : 1;
+    }
+
+    if($a_guest !== $b_guest)
+    {
+        return $a_guest ? 1 : -1;
+    }
+
+    return $a_guest ? $a['guest_id'] - $b['guest_id'] : $a['rsvp_id'] - $b['rsvp_id'];
 }
 
 /**

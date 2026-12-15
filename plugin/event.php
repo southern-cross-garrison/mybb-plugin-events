@@ -104,6 +104,24 @@ if($action === 'attendance')
     }
     $attendees = array_values($attendees);
 
+    // Invited wranglers are a line each, under their own name. They have no account, so the
+    // contact details on their line are the member's who invited them.
+    if(!$is_social)
+    {
+        foreach(events_get_guests($event_id, array('day' => $filter_day)) as $guest)
+        {
+            $day_ids = array();
+            foreach($guest['days'] as $day)
+            {
+                $day_ids[] = (int)$day['id'];
+            }
+
+            $guest['roles'] = array('wrangler');
+            $guest['role_days'] = array('wrangler' => $day_ids);
+            $attendees[] = $guest;
+        }
+    }
+
     // Sorted by the name that will be called out rather than by the forum handle beside
     // it: the sheet is read down while people are ticked off at a staging area, and a
     // roll called in username order is a roll called in an order nobody present knows.
@@ -233,12 +251,14 @@ if($action === 'attendance')
             // the number does: one person, one tick.
             $attendees_rows .= '<td class="attendee_num" rowspan="2">' . ($waitlisted ? 'W' : '') . $position . '</td>';
             $attendees_rows .= '<td class="attendee_preferred_name">' . htmlspecialchars_uni($attendee['preferred_name']) . '</td>';
-            $attendees_rows .= '<td class="attendee_username">' . htmlspecialchars_uni($attendee['display_name']) . '</td>';
+            $attendees_rows .= '<td class="attendee_username">' . (!empty($attendee['is_guest'])
+                ? '<span class="attendee_guest_of">Guest of ' . htmlspecialchars_uni($attendee['host_name']) . '</span>'
+                : htmlspecialchars_uni($attendee['display_name'])) . '</td>';
             // The point of contact is the one person on the sheet somebody on the day will come
             // looking for, so that is what their role says rather than which hat they signed up
             // in. Only attendees are on the sheet at all, so a contact who has withdrawn simply
             // is not here to be labelled.
-            $attendee_role = (!$attendee['is_connect'] && (int)$attendee['uid'] === (int)$event['poc_user_id'] && !$waitlisted)
+            $attendee_role = (!$attendee['is_connect'] && empty($attendee['is_guest']) && (int)$attendee['uid'] === (int)$event['poc_user_id'] && !$waitlisted)
                 ? 'Point of Contact'
                 : implode(' / ', array_map('events_role_label', array_unique($attendee['roles'])));
             if($waitlisted)
@@ -371,16 +391,32 @@ if($action === 'attendance')
                 $waiting[] = $row;
             }
         }
+        // Invited wranglers wait in the wrangler queue with everybody else.
+        if(!$is_social)
+        {
+            foreach(events_get_guests($event_id, array('day' => $place, 'status' => 'waitlisted')) as $row)
+            {
+                $day_ids = array();
+                foreach($row['days'] as $day)
+                {
+                    if(!$place || (int)$day['id'] === $place)
+                    {
+                        $day_ids[] = (int)$day['id'];
+                    }
+                }
+
+                $row['roles'] = array('wrangler');
+                $row['role_days'] = array('wrangler' => $day_ids);
+                $waiting[] = $row;
+            }
+        }
 
         if(empty($waiting))
         {
             continue;
         }
 
-        usort($waiting, function($a, $b) {
-            $compared = strcmp($a['queued_at'], $b['queued_at']);
-            return $compared !== 0 ? $compared : $a['rsvp_id'] - $b['rsvp_id'];
-        });
+        usort($waiting, 'events_compare_queue_order');
 
         foreach($waiting as $row)
         {

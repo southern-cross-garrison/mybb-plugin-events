@@ -127,6 +127,22 @@ test.describe('webmasters', () => {
 		await shot(content, 'webmasters/settings-forums');
 	});
 
+	test('invited wranglers settings', async ({ page }) => {
+		const restore = await withSettings({ events_guests_enabled: '1', events_guests_max: '2' });
+		try {
+			await loginToAdminCp(page);
+			await gotoEventsAdmin(page, '&action=settings');
+			await ring(
+				page.locator('#row_guests_enabled'),
+				page.locator('#row_guests_max'),
+				page.locator('#row_guests_default')
+			);
+			await shot(page.locator('#content'), 'webmasters/settings-invited-wranglers');
+		} finally {
+			await restore();
+		}
+	});
+
 	test('choosing an archive forum', async ({ page }) => {
 		// From a board that has not set one yet, which is where the walkthrough starts.
 		const restore = await withSettings({ events_archive_forum: '' });

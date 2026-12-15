@@ -10,6 +10,8 @@ import { Image } from 'astro:assets';
 
 import createButton from '../../../assets/screenshots/coordinators/create-event-button.png';
 import form from '../../../assets/screenshots/coordinators/event-form.png';
+import formArrival from '../../../assets/screenshots/coordinators/event-form-arrival.png';
+import formOptions from '../../../assets/screenshots/coordinators/event-form-options.png';
 
 <Steps>
 
@@ -50,13 +52,32 @@ and its [announcement thread](../announcement-threads/) is posted.
 | **Signup Sheet** | When a troop is in a region [run by another unit](../../admins/regions/#regions-run-by-another-unit) you'll need to provide a link to the signup sheet on that unit's forums. |
 | **Address** | Optional. Shown as a Google Maps link. |
 | **Start Date**, **End Date** | Both need a time. Events over more than one day get [a row per day](../multi-day-events/). |
+| **Arrival Time** | Optional. When to turn up on the start date, if that's earlier than the start. Can't be later than the start. Calendar entries run from this time. |
 | **Signup Cutoff** | Optional. Signups close at this time. Leave blank to keep them open until the event ends. |
 | **Maximum Troopers**, **Maximum Wranglers** | Optional. Once reached, new signups join a [waitlist](../managing-signups/#limits-and-the-waitlist). Per day on multi-day events. |
 | **Maximum Attendees** | Social events only, as above. |
 | **Requirements** | Tick if attendees need a Working With Children Check on file. |
+| **Props** | Troops only. Untick if blasters and other hand-held props aren't allowed. The event page and announcement say so. |
+| **Invited Wranglers** | Troops only, and only if the board has [turned it on](../../webmasters/settings/#invited-wranglers). Tick to let garrison members bring wranglers who aren't on the forum. See [Invited wranglers](#invited-wranglers). |
 | **Coordinator** | Who runs the event. Must be in a coordinator group. |
 | **Point of Contact** | Optional. Who attendees should contact. Shown on the event page, and can open the [attendance sheet](../attendance-sheet/). See [Choosing a point of contact](#choosing-a-point-of-contact). |
 | **Excluded Members** | See [Excluding members](../excluding-members/). |
+
+<Image src={formArrival} alt="The Arrival Time field circled on the event form" />
+
+<Image src={formOptions} alt="The Props and Invited Wranglers checkboxes circled" />
+
+## Invited wranglers
+
+When **Invited Wranglers** is ticked, garrison members can name wranglers without a forum
+account when they sign up. Each one takes a wrangler place and counts towards **Maximum
+Wranglers**. If the event is full, they join the waitlist.
+
+They come on the same days as the member who brought them, and they're removed if that
+member pulls out or you remove the member. On the [attendance sheet](../attendance-sheet/)
+they show the member's contact details.
+
+Unticking the box stops new invitations, but doesn't remove wranglers already signed up.
 
 ## Choosing a point of contact
 

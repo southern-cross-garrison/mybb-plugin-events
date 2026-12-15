@@ -28,8 +28,9 @@ import {
 
 /**
  * Troop attendance: a member signed up to an event and named in its posted troop report
- * is counted, in the role they signed up for, and the Admin CP's Reports tab and the
- * User CP's My Troops page are drawn from those rows.
+ * is counted, in the role of the section the report lists them under - or, for a report
+ * with no roster headings, the role they signed up for - and the Admin CP's Reports tab
+ * and the User CP's My Troops page are drawn from those rows.
  *
  * A trooper is named by username *and* Legion number, a wrangler (or a trooper with no
  * ID recorded) by username alone - see events_attendance_matches().
@@ -664,6 +665,71 @@ $handler->delete_user(array(${throwaway}));
 		await expect(page.locator('#events_stat_troops .events_stat_value')).toHaveText('1');
 		await expect(page.locator('#events_stat_trooper .events_stat_value')).toHaveText('1');
 		await expect(page.locator('#events_stat_wrangler .events_stat_value')).toHaveText('1');
+	});
+
+	test('the section that lists a member is the role they are credited with', async ({ page }) => {
+		const eventId = await finishedEvent('Swapped Roles Troop');
+		await createRsvp(eventId, 'trooper1', { costumes: [TK] });
+		await createRsvp(eventId, 'wrangler', { role: 'wrangler' });
+		await createRsvp(eventId, 'gec', { costumes: [TK] });
+
+		await postReport(
+			page,
+			eventId,
+			[
+				'[b]Troop Report[/b]',
+				'[b]Garrison Troopers:[/b]',
+				// Signed up to wrangle, trooped on the day. No Legion ID on file.
+				'[list]\n[*]Dev - wrangler\n[/list]',
+				'[b]Wranglers:[/b]',
+				// Signed up to troop, wrangled on the day: no Legion ID needed, no costume kept.
+				// gec's guest came without gec: named as their host, which is not gec being there.
+				'[list]\n[*]Ash - trooper1\n[*]Jane Smith - guest of gec\n[/list]',
+				'[b]Mission Report:[/b]',
+				// Thanked in the write-up, but on neither list.
+				'Thanks to gec TK-4127 for organising.',
+			].join('\n')
+		);
+
+		expect(await attendance(eventId)).toEqual(['trooper1:wrangler', 'wrangler:trooper']);
+		expect(await attendanceCostumes(eventId, 'trooper1')).toEqual([]);
+	});
+
+	test('a trooper named under Wranglers on their guest’s line is credited with trooping alone', async ({
+		page,
+	}) => {
+		const eventId = await finishedEvent('Guest Line Troop');
+		await createRsvp(eventId, 'trooper1', { costumes: [TK] });
+		await createRsvp(eventId, 'wrangler', { role: 'wrangler' });
+
+		await postReport(
+			page,
+			eventId,
+			[
+				'[b]Garrison Troopers:[/b]',
+				'[list]\n[*]Ash - trooper1 - TK-62815\n[/list]',
+				'[b]Wranglers:[/b]',
+				'[list]\n[*]Dev - wrangler\n[*]Jane Smith - guest of trooper1\n[/list]',
+			].join('\n')
+		);
+
+		expect(await attendance(eventId)).toEqual(['trooper1:trooper', 'wrangler:wrangler']);
+		expect(await attendanceCostumes(eventId, 'trooper1')).toEqual([TK]);
+	});
+
+	test('a heading in plain text marks a section as well as a bold one', async ({ page }) => {
+		const eventId = await finishedEvent('Plain Headings Troop');
+		await createRsvp(eventId, 'trooper1', { costumes: [TK] });
+		await createRsvp(eventId, 'wrangler', { role: 'wrangler' });
+
+		await postReport(
+			page,
+			eventId,
+			['Troopers:', 'Ash - trooper1 - TK-62815', 'Wranglers:', 'Dev - wrangler'].join('\n')
+		);
+
+		expect(await attendance(eventId)).toEqual(['trooper1:trooper', 'wrangler:wrangler']);
+		expect(await attendanceCostumes(eventId, 'trooper1')).toEqual([TK]);
 	});
 
 	test('a multi-day event is one troop per member, whatever days they held or waited on', async ({

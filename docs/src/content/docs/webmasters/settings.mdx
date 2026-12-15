@@ -20,6 +20,7 @@ import archiveForumSave from '../../../assets/screenshots/webmasters/settings-ar
 import archivedThread from '../../../assets/screenshots/admins/archive-forum.png';
 import regions from '../../../assets/screenshots/admins/regions.png';
 import printLogo from '../../../assets/screenshots/webmasters/settings-print-logo.png';
+import invitedWranglers from '../../../assets/screenshots/webmasters/settings-invited-wranglers.png';
 
 Go to **Admin CP** > **Event Management** > **Settings**.
 
@@ -79,10 +80,26 @@ A detail with no field picked isn't asked for.
 | Setting | What it does |
 | --- | --- |
 | **Event Coordinator User Groups** | Members of these groups can create and edit events and see attendance sheets. They're also who can be picked as an event's coordinator. Primary and additional groups both count. |
-| **Garrison Members Group** | Splits attendees into groups on the troop report draft, and sets who's counted on My Troops. |
+| **Garrison Members Group** | Splits attendees into groups on the troop report draft, sets who's counted on My Troops, and decides who can [bring invited wranglers](#invited-wranglers). |
 | **501st Members Group** | Splits attendees on the troop report draft. |
 
 <Image src={groups} alt="The coordinator, Garrison Members and 501st Members group settings circled" />
+
+## Invited wranglers
+
+Lets garrison members bring wranglers who aren't on the forum when they sign up. Each one
+takes a wrangler place on the event.
+
+| Setting | What it does |
+| --- | --- |
+| **Members Can Invite Additional Wranglers** | Off by default. Needs a **Garrison Members Group**, since only its members can invite. |
+| **Invited Wranglers per Member** | How many each member can bring to one event, from 1 to 20. |
+| **On for New Events** | Whether new events start with **Invited Wranglers** ticked. Each event can change it. |
+
+<Image src={invitedWranglers} alt="The three invited wrangler settings circled" />
+
+Turning it off, or lowering the number, stops new invitations. Wranglers already signed up
+stay.
 
 ## Forums
 

@@ -108,6 +108,8 @@ export const uid = (username: string): number => {
 
 const PLUGIN_TABLES = [
 	'event_plugin_rsvp_costumes',
+	'event_plugin_rsvp_guest_days',
+	'event_plugin_rsvp_guests',
 	'event_plugin_rsvp_days',
 	'event_plugin_rsvps',
 	'event_plugin_event_days',
@@ -279,6 +281,8 @@ export interface EventInput {
 	requiresWwcc?: boolean;
 	/** Whether blasters and other hand-held props are allowed; they are when omitted. */
 	propsAllowed?: boolean;
+	/** Whether members can invite wranglers who have no forum account; off when omitted. */
+	guestsAllowed?: boolean;
 	coordinator?: string;
 	/** Username of the event's point of contact; nobody when omitted. */
 	pointOfContact?: string;
@@ -320,8 +324,8 @@ export async function createEvent(input: EventInput): Promise<number> {
 	const result = await execute(
 		`INSERT INTO ${T('event_plugin_events')}
        (title, event_type, description, status, region, address, external_signup_url, start_date, arrival_time, end_date, signup_cutoff,
-        requires_wwcc, props_allowed, gec_user_id, poc_user_id, max_troopers, max_wranglers, max_attendees, created_by, thread_id, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        requires_wwcc, props_allowed, guests_allowed, gec_user_id, poc_user_id, max_troopers, max_wranglers, max_attendees, created_by, thread_id, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		[
 			input.title,
 			input.eventType ?? 'troop',
@@ -336,6 +340,7 @@ export async function createEvent(input: EventInput): Promise<number> {
 			cutoff,
 			input.requiresWwcc ? 1 : 0,
 			input.propsAllowed === false ? 0 : 1,
+			input.guestsAllowed ? 1 : 0,
 			uid(input.coordinator ?? 'gec'),
 			input.pointOfContact ? uid(input.pointOfContact) : 0,
 			input.maxTroopers ?? 0,
@@ -750,3 +755,40 @@ export async function getSetting(name: string): Promise<string> {
 	]);
 	return String(row?.value ?? '');
 }
+
+/** An invited wrangler, as the guest tables hold them. */
+export interface GuestRow {
+	id: number;
+	name: string;
+	wwcc: string;
+	status: string;
+	/** Day id => status, on an event with days. */
+	days: Record<number, string>;
+}
+
+/** The wranglers a member has invited to an event, in the order they were invited. */
+export async function getGuests(eventId: number, username: string): Promise<GuestRow[]> {
+	const guests = await query<RowDataPacket>(
+		`SELECT id, name, wwcc, status FROM ${T('event_plugin_rsvp_guests')} WHERE event_id = ? AND user_id = ? ORDER BY claimed_at, id`,
+		[eventId, uid(username)]
+	);
+	const rows: GuestRow[] = [];
+	for (const guest of guests) {
+		const days: Record<number, string> = {};
+		for (const day of await query<RowDataPacket>(
+			`SELECT event_day_id, status FROM ${T('event_plugin_rsvp_guest_days')} WHERE guest_id = ?`,
+			[guest.id]
+		)) {
+			days[Number(day.event_day_id)] = String(day.status);
+		}
+		rows.push({
+			id: Number(guest.id),
+			name: String(guest.name),
+			wwcc: String(guest.wwcc),
+			status: String(guest.status),
+			days,
+		});
+	}
+	return rows;
+}
+

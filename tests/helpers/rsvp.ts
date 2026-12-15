@@ -29,6 +29,12 @@ export interface SignupOptions {
 	dayRoles?: Record<number, SignupRole | 'none'>;
 	/** The leading answer, covering every day not overridden above; defaults to trooping. */
 	role?: SignupRole;
+	/**
+	 * Wranglers without a forum account the member is bringing, by name (and WWCC where the
+	 * event requires one). An empty list closes the section, inviting nobody; leaving it out
+	 * leaves the section as the page drew it.
+	 */
+	guests?: Array<{ name: string; wwcc?: string }>;
 	/** Called on the confirm step, before it is confirmed, for a test asserting on it. */
 	beforeConfirm?: (page: Page) => Promise<void>;
 	/** Stop once Confirm is clicked, for a test expecting the signup to be refused. */
@@ -65,6 +71,22 @@ export async function signUpThroughWizard(
 		await page.locator('#signup_per_day').check();
 		for (const [dayId, role] of dayRoles) {
 			await page.locator(`#day_${dayId}_${role}`).check();
+		}
+	}
+	if (options.guests) {
+		const box = page.locator('#signup_bring_guests');
+		if (options.guests.length === 0) {
+			await box.uncheck();
+		} else {
+			await box.check();
+			const slots = await page.locator('[data-guest-index]').count();
+			for (let index = 0; index < slots; index++) {
+				const guest = options.guests[index];
+				await page.locator(`#guest_${index}_name`).fill(guest?.name ?? '');
+				if ((await page.locator(`#guest_${index}_wwcc`).count()) > 0) {
+					await page.locator(`#guest_${index}_wwcc`).fill(guest?.wwcc ?? '');
+				}
+			}
 		}
 	}
 	await page.locator('#rsvp_submit').click();

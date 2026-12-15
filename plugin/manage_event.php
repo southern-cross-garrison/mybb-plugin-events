@@ -308,6 +308,19 @@ $manage_details .= '<div class="events_field events_type_troop">'
     . 'Blasters and other hand-held props (e.g. lightsabers) are allowed</label>'
     . '</div></div>';
 
+// Only while the board lets members invite wranglers, and troop only: a social event has
+// no wranglers.
+if(events_guests_enabled())
+{
+    $manage_details .= '<div class="events_field events_type_troop">'
+        . '<span class="events_label">Invited Wranglers</span>'
+        . '<div class="events_options">'
+        . '<label class="events_option"><input type="checkbox" name="guests_allowed" id="event_form_guests_allowed" value="1"'
+        . (!empty($values['guests_allowed']) ? ' checked="checked"' : '') . ' /> '
+        . 'Members can invite additional wranglers</label>'
+        . '</div></div>';
+}
+
 $manage_details .= events_form_field(
     'event_form_gec_user_id',
     'Coordinator',

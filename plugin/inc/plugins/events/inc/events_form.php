@@ -741,6 +741,7 @@ function events_event_form_values(array $event = array())
             'signup_cutoff' => '',
             'requires_wwcc' => 0,
             'props_allowed' => 1,
+            'guests_allowed' => events_guests_default() ? 1 : 0,
             'gec_user_id'   => (int)$mybb->user['uid'],
             'poc_user_id'   => 0,
             'max_troopers'  => '',
@@ -792,6 +793,8 @@ function events_event_form_values(array $event = array())
         'requires_wwcc' => (int)$event['requires_wwcc'],
         // Read defensively for the same reason as the address above.
         'props_allowed' => isset($event['props_allowed']) ? (int)$event['props_allowed'] : 1,
+        // Read defensively for the same reason as the address above.
+        'guests_allowed' => isset($event['guests_allowed']) ? (int)$event['guests_allowed'] : 0,
         'gec_user_id'   => (int)$event['gec_user_id'],
         // Read defensively for the same reason as the address above.
         'poc_user_id'   => isset($event['poc_user_id']) ? (int)$event['poc_user_id'] : 0,
@@ -942,7 +945,7 @@ function events_event_form_input()
         );
     }
 
-    return array(
+    $input = array(
         'title'         => trim($mybb->get_input('title')),
         'event_type'    => $mybb->get_input('event_type'),
         'description'   => $mybb->get_input('description'),
@@ -967,6 +970,15 @@ function events_event_form_input()
         // events_save_event().
         'connect_send'  => array_map('strval', array_filter((array)$mybb->get_input('connect_send', MyBB::INPUT_ARRAY), 'is_scalar')),
     );
+
+    // Only asked while the board lets members invite wranglers, and left out otherwise so
+    // that saving an event then keeps whatever it had (events_save_event()).
+    if(events_guests_enabled())
+    {
+        $input['guests_allowed'] = $mybb->get_input('guests_allowed', MyBB::INPUT_INT) ? 1 : 0;
+    }
+
+    return $input;
 }
 
 /**
@@ -1373,9 +1385,31 @@ function events_save_event_days($event_id, array $days)
                 SET r.rsvp_date = d.claimed_at
                 WHERE r.event_id = " . $event_id . "
             ");
+
+            // And an invited wrangler's onto their own row, the same way.
+            if(events_guest_tables_exist())
+            {
+                $db->write_query("
+                    UPDATE " . TABLE_PREFIX . "event_plugin_rsvp_guests g
+                    INNER JOIN (
+                        SELECT guest_id, MIN(claimed_at) AS claimed_at,
+                               MAX(status = 'attending') AS attending
+                        FROM " . TABLE_PREFIX . "event_plugin_rsvp_guest_days
+                        WHERE event_day_id IN (" . $ids . ")
+                        GROUP BY guest_id
+                    ) d ON d.guest_id = g.id
+                    SET g.claimed_at = d.claimed_at,
+                        g.status = IF(d.attending, 'attending', 'waitlisted')
+                    WHERE g.event_id = " . $event_id . "
+                ");
+            }
         }
 
         $db->delete_query("event_plugin_rsvp_days", "event_day_id IN (" . $ids . ")");
+        if(events_guest_tables_exist())
+        {
+            $db->delete_query("event_plugin_rsvp_guest_days", "event_day_id IN (" . $ids . ")");
+        }
         $db->delete_query("event_plugin_event_days", "id IN (" . $ids . ")");
     }
 }
@@ -1622,16 +1656,20 @@ function events_cap_change_demotions($event_id, array $input, array $removed_day
     $demoted = array();
     foreach(events_group_waitlist_moves($moves) as $key => $member)
     {
-        if(empty($member['demoted']))
+        // A member's invited wranglers are listed under them, by name: the member is who
+        // the PM about them goes to.
+        $moved_places = events_grouped_move_places($member, 'demoted');
+        if(empty($moved_places))
         {
             continue;
         }
 
         $labels = array();
-        foreach($member['demoted'] as $role => $day_ids)
+        $places = array();
+        foreach($moved_places as $place)
         {
             $days = array();
-            foreach($day_ids as $day_id)
+            foreach($place['day_ids'] as $day_id)
             {
                 if(isset($day_labels[$day_id]))
                 {
@@ -1639,14 +1677,16 @@ function events_cap_change_demotions($event_id, array $input, array $removed_day
                 }
             }
 
-            $labels[] = events_role_verb($role) . (empty($days) ? '' : ' - ' . implode(', ', $days));
+            $labels[] = ($place['guest'] !== '' ? $place['guest'] . ' (invited) - ' : '')
+                . events_role_verb($place['role']) . (empty($days) ? '' : ' - ' . implode(', ', $days));
+            $places[($place['guest'] !== '' ? 'guest ' . $place['guest'] . ' ' : '') . $place['role']] = $place['day_ids'];
         }
 
         $demoted[$key] = array(
             'uid'      => $member['uid'],
             'member'   => $key,
             'username' => events_member_display_name($member['host'], $member['uid']),
-            'places'   => $member['demoted'],
+            'places'   => $places,
             'labels'   => $labels,
         );
     }
@@ -1938,6 +1978,7 @@ function events_save_event($event_id, array $input, $user_id, &$thread_error = n
         // Absent from input built by hand before the field existed: a new event takes the
         // column's default, which allows them, and an edited one keeps what it had.
         'props_allowed' => !empty($input['props_allowed']) ? 1 : 0,
+        'guests_allowed' => !empty($input['guests_allowed']) ? 1 : 0,
         'gec_user_id'   => (int)$input['gec_user_id'],
         'poc_user_id'   => (int)$input['poc_user_id'],
         'max_troopers'  => $caps['trooper'],
@@ -1971,6 +2012,14 @@ function events_save_event($event_id, array $input, $user_id, &$thread_error = n
     if(!isset($input['props_allowed']))
     {
         unset($data['props_allowed']);
+    }
+
+    // Absent while the board does not offer invited wranglers, or from input built by
+    // hand: a new event takes the column's default, which is off, and an edited one keeps
+    // what it had.
+    if(!isset($input['guests_allowed']))
+    {
+        unset($data['guests_allowed']);
     }
 
     if($input['signup_cutoff'] !== '')
@@ -2067,8 +2116,8 @@ function events_save_event($event_id, array $input, $user_id, &$thread_error = n
     }
 
     $moved = events_group_waitlist_moves($moves);
-    $promoted = count(array_filter($moved, function($member) { return !empty($member['promoted']); }));
-    $demoted = count(array_filter($moved, function($member) { return !empty($member['demoted']); }));
+    $promoted = count(array_filter($moved, function($member) { return !empty(events_grouped_move_places($member, 'promoted')); }));
+    $demoted = count(array_filter($moved, function($member) { return !empty(events_grouped_move_places($member, 'demoted')); }));
 
     // The event's forum announcement is written from the event, so it is refreshed here
     // rather than by each form - a coordinator editing a date and the thread still
@@ -2141,13 +2190,14 @@ function events_event_log_state($event_id)
         'max_attendees' => 'Maximum Attendees',
         'requires_wwcc' => 'Requires ' . events_wwcc_name(),
         'props_allowed' => 'Props Allowed',
+        'guests_allowed' => 'Invited Wranglers',
         'gec_user_id'   => 'Coordinator',
         'poc_user_id'   => 'Point of Contact',
     );
 
     // Read defensively: a board that has not run the upgrade adding the type has neither
     // column, and every one of its events is a troop with no attendee maximum.
-    $event += array('event_type' => 'troop', 'max_attendees' => 0, 'external_signup_url' => '', 'arrival_time' => '', 'props_allowed' => 1);
+    $event += array('event_type' => 'troop', 'max_attendees' => 0, 'external_signup_url' => '', 'arrival_time' => '', 'props_allowed' => 1, 'guests_allowed' => 0);
 
     $state = array();
     foreach($columns as $column => $label)
@@ -2289,6 +2339,33 @@ function events_claim_every_day($event_id)
                 'event_day_id' => (int)$day['id'],
                 'status'       => $row['status'] === 'waitlisted' ? 'waitlisted' : 'attending',
                 'claimed_at'   => $db->escape_string($row['rsvp_date']),
+            ));
+        }
+    }
+
+    // An invited wrangler is on every day the member who invited them is, and every
+    // signup now has a claim on each day.
+    if(!events_guest_tables_exist())
+    {
+        return;
+    }
+
+    $query = $db->query("
+        SELECT g.id, g.status, g.claimed_at
+        FROM " . TABLE_PREFIX . "event_plugin_rsvp_guests g
+        WHERE g.event_id = " . $event_id . "
+          AND NOT EXISTS (SELECT 1 FROM " . TABLE_PREFIX . "event_plugin_rsvp_guest_days d WHERE d.guest_id = g.id)
+        ORDER BY g.claimed_at ASC, g.id ASC
+    ");
+    while($row = $db->fetch_array($query))
+    {
+        foreach($days as $day)
+        {
+            $db->insert_query("event_plugin_rsvp_guest_days", array(
+                'guest_id'     => (int)$row['id'],
+                'event_day_id' => (int)$day['id'],
+                'status'       => $row['status'] === 'waitlisted' ? 'waitlisted' : 'attending',
+                'claimed_at'   => $db->escape_string($row['claimed_at']),
             ));
         }
     }
@@ -3258,6 +3335,7 @@ function events_delete_event($event_id)
     }
 
     $db->delete_query("event_plugin_rsvps", "event_id = " . $event_id);
+    events_delete_guests_where("event_id = " . $event_id);
     $db->delete_query("event_plugin_event_days", "event_id = " . $event_id);
     $db->delete_query("event_plugin_event_exclusions", "event_id = " . $event_id);
     $db->delete_query("event_plugin_troop_reports", "event_id = " . $event_id);

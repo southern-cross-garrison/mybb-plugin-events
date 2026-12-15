@@ -4,7 +4,8 @@
  * statistics built from that.
  *
  * A member signed up to an event who is named in its posted troop report is counted as
- * having done the role they signed up for, once per event whatever days they held. The
+ * having done the role the report lists them under - trooping or wrangling - once per
+ * event whatever days they held (events_attendance_sections()). The
  * rows are rewritten from the report when it is posted and whenever its first post is
  * edited (events_troop_report_edited()), so the report is the only thing to correct.
  */
@@ -58,6 +59,86 @@ function events_attendance_matches($text, array $attendee)
     }
 
     return (bool)preg_match('/(?<!\d)0*' . $number . '(?!\d)/', $text);
+}
+
+/**
+ * The report with every "guest of ..." taken off the end of its line. A guest's line names
+ * the member who brought them ("Jane Smith - guest of trooper1"), and that is not the
+ * member being there: one whose guest came without them is credited with nothing.
+ *
+ * @param string $message BBCode
+ * @return string
+ */
+function events_attendance_without_guest_hosts($message)
+{
+    return preg_replace('/(?<![\p{L}\p{N}_])guest\s+of(?![\p{L}\p{N}_]).*$/imu', '', (string)$message);
+}
+
+/**
+ * The report's roster, by the role each part of it credits: everything under a heading
+ * naming troopers ("Garrison Troopers:", "Redback Garrison Troopers:") is trooping, and
+ * everything under one naming wranglers is wrangling. Whatever else the report says - the
+ * location, the mission write-up - credits nobody, so a member thanked in the write-up is
+ * not counted for a troop they did not do, and one listed under Wranglers is counted as a
+ * wrangler whichever role they signed up in.
+ *
+ * Read from the BBCode rather than the text a reader sees, where a list runs on from its
+ * heading with no line between them. A heading is a line of its own: a bold "Name:", as
+ * the draft writes them, with or without more on the line, or a plain "Name:" with nothing
+ * after it - not a plain "Redback Garrison: casey", which is a member of another garrison.
+ *
+ * @param string $message BBCode
+ * @return array|null role => the text of every section that credits it, '' for none; null
+ *                    for a report with no roster headings at all, which is read the old way
+ */
+function events_attendance_sections($message)
+{
+    $sections = array('trooper' => '', 'wrangler' => '');
+    $found = false;
+    $current = null;
+
+    foreach(preg_split('/\r\n|\r|\n/', (string)$message) as $line)
+    {
+        if(preg_match('#^\s*\[b\]\s*([^\[\]\n:]{1,80}?)\s*:\s*\[/b\]\s*(.*)$#i', $line, $match)
+            || preg_match('#^\s*\[b\]\s*([^\[\]\n:]{1,80}?)\s*\[/b\]\s*:\s*(.*)$#i', $line, $match)
+            || preg_match('#^\s*([^\[\]\n:]{1,80}?)\s*:\s*()$#', $line, $match))
+        {
+            $heading = my_strtolower($match[1]);
+            if(strpos($heading, 'wrangler') !== false)
+            {
+                $current = 'wrangler';
+                $found = true;
+            }
+            elseif(strpos($heading, 'trooper') !== false)
+            {
+                $current = 'trooper';
+                $found = true;
+            }
+            else
+            {
+                $current = null;
+            }
+
+            $line = $match[2];
+        }
+
+        if($current !== null)
+        {
+            $sections[$current] .= $line . "\n";
+        }
+    }
+
+    if(!$found)
+    {
+        return null;
+    }
+
+    foreach($sections as $role => $section)
+    {
+        $sections[$role] = trim($section) === '' ? '' : events_attendance_text($section);
+    }
+
+    return $sections;
 }
 
 /**
@@ -141,7 +222,9 @@ function events_write_troop_attendance($event_id)
         return 0;
     }
 
-    $text = events_attendance_text($post['message']);
+    $message = events_attendance_without_guest_hosts($post['message']);
+    $text = events_attendance_text($message);
+    $sections = events_attendance_sections($message);
 
     // Waitlisted signups are candidates too: somebody who came off the waitlist on the
     // day is named in the report without the signup sheet ever having caught up. A
@@ -170,7 +253,71 @@ function events_write_troop_attendance($event_id)
         }
     }
     usort($connect_names, function($a, $b) { return strlen($b) - strlen($a); });
-    $local_text = $connect_names ? str_replace($connect_names, ' ', $text) : $text;
+    $local = function($text) use ($connect_names)
+    {
+        return $connect_names ? str_replace($connect_names, ' ', $text) : $text;
+    };
+
+    // What each member is credited with. A report with roster headings credits the role of
+    // the section that names them (events_attendance_sections()), so a member signed up to
+    // troop who wrangled on the day is counted as a wrangler once the report says so; their
+    // costumes go with a trooping credit only. Wrangling is never credited on top of
+    // trooping to a member who did not sign up to wrangle. One without them is read as it always was:
+    // each signup in its own role, named anywhere in the report.
+    $credits = array();
+    if($sections === null)
+    {
+        foreach($signups as $attendee)
+        {
+            if(events_attendance_matches($attendee['is_connect'] ? $text : $local($text), $attendee))
+            {
+                $credits[] = $attendee;
+            }
+        }
+    }
+    else
+    {
+        $members = array();
+        foreach($signups as $attendee)
+        {
+            $members[$attendee['member']][$attendee['role']] = $attendee;
+        }
+
+        foreach($members as $rows)
+        {
+            // Trooper first, so a wrangling credit can see whether this member already has one.
+            $trooped = false;
+            foreach(array('trooper', 'wrangler') as $role)
+            {
+                $section = $sections[$role];
+                if($section === '')
+                {
+                    continue;
+                }
+
+                // Wrangling is credited to a member who signed up to wrangle, or to one who
+                // signed up to troop and is not credited with trooping - they wrangled on the
+                // day instead. Never on top of a trooping credit.
+                if($role === 'wrangler' && !isset($rows['wrangler']) && $trooped)
+                {
+                    continue;
+                }
+
+                $credit = isset($rows[$role]) ? $rows[$role] : reset($rows);
+                $credit['role'] = $role;
+                $credit['costumes'] = ($role === 'trooper' && isset($rows['trooper'])) ? $rows['trooper']['costumes'] : array();
+
+                if(events_attendance_matches($credit['is_connect'] ? $section : $local($section), $credit))
+                {
+                    $credits[] = $credit;
+                    if($role === 'trooper')
+                    {
+                        $trooped = true;
+                    }
+                }
+            }
+        }
+    }
 
     // Everybody whose row can be counted again: a member of this board who still exists,
     // and a member of another board this board still knows.
@@ -197,13 +344,8 @@ function events_write_troop_attendance($event_id)
     $now = events_date('Y-m-d H:i:s');
     $counted = 0;
 
-    foreach($signups as $attendee)
+    foreach($credits as $attendee)
     {
-        if(!events_attendance_matches($attendee['is_connect'] ? $text : $local_text, $attendee))
-        {
-            continue;
-        }
-
         $attendance_id = (int)$db->insert_query("event_plugin_attendance", array(
             'event_id'    => $event_id,
             'user_id'     => (int)$attendee['uid'],

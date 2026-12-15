@@ -23,6 +23,8 @@ function events_plugin_tables()
         'event_plugin_rsvps',
         'event_plugin_rsvp_days',
         'event_plugin_rsvp_costumes',
+        'event_plugin_rsvp_guests',
+        'event_plugin_rsvp_guest_days',
         'event_plugin_troop_reports',
         'event_plugin_user_prefs',
         'event_plugin_feed_tokens',

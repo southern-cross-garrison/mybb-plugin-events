@@ -83,16 +83,23 @@ function events_admin_rsvps()
         $waiting = array_merge($waiting, events_get_attendees($event_id, $filters + array('status' => 'waitlisted')));
     }
 
+    // Invited wranglers, under their own names and the member who invited them.
+    $guest_filters = array('costume' => $filter_costume, 'day' => $filter_day);
+    $attendees = array_merge($attendees, events_get_guests($event_id, $guest_filters));
+    $waiting = array_merge($waiting, events_get_guests($event_id, $guest_filters + array('status' => 'waitlisted')));
+
     // The waitlist, in the order its places will be given out rather than by name.
-    usort($waiting, function($a, $b) {
-        $compared = strcmp($a['queued_at'], $b['queued_at']);
-        return $compared !== 0 ? $compared : $a['rsvp_id'] - $b['rsvp_id'];
-    });
+    usort($waiting, 'events_compare_queue_order');
 
     // One table for each list, the same columns in both. Each column is a header, its
     // width, and what it says about one signup.
     $columns = array(
         'user'     => array("User", 16, function($member) {
+            // An invited wrangler has no account; the member who invited them does.
+            if(!empty($member['is_guest']))
+            {
+                return htmlspecialchars_uni($member['display_name']) . " (guest of <a href=\"index.php?module=user-users&amp;action=edit&amp;uid=" . $member['uid'] . "\">" . htmlspecialchars_uni($member['host_name']) . "</a>)";
+            }
             // A member of another board has no account here to link to.
             if($member['is_connect'])
             {

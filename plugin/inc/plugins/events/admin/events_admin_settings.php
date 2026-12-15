@@ -241,6 +241,19 @@ function events_admin_settings()
             $errors[] = "Preapproval Requirements must be a link to a post on this board, its post ID, or blank.";
         }
 
+        // Invited wranglers. A member can only invite them from the Garrison Members Group,
+        // so turning them on with no group chosen would offer the setting to nobody.
+        $guests_enabled = $mybb->get_input('guests_enabled', MyBB::INPUT_INT) ? '1' : '0';
+        $guests_max = trim($mybb->get_input('guests_max'));
+        if(!preg_match('/^\d+$/', $guests_max) || (int)$guests_max < 1 || (int)$guests_max > EVENTS_GUESTS_MAX_LIMIT)
+        {
+            $errors[] = "Invited Wranglers per Member must be a whole number from 1 to " . EVENTS_GUESTS_MAX_LIMIT . ".";
+        }
+        if($guests_enabled === '1' && (int)$mybb->get_input('garrison_members_group') <= 0)
+        {
+            $errors[] = "Choose a Garrison Members Group before letting members invite wranglers: only its members can.";
+        }
+
         // Last, because it stores any uploaded logos: see
         // events_admin_region_units_from_rows().
         $region_units = false;
@@ -267,6 +280,9 @@ function events_admin_settings()
                 'events_garrison_members_group' => $mybb->input['garrison_members_group'],
                 'events_501st_members_group' => $mybb->input['501st_members_group'],
                 'events_troop_report_forum' => $mybb->input['troop_report_forum'],
+                'events_guests_enabled' => $guests_enabled,
+                'events_guests_max' => (string)(int)$guests_max,
+                'events_guests_default' => $mybb->get_input('guests_default', MyBB::INPUT_INT) ? '1' : '0',
                 'events_timezone' => $timezone,
                 'events_event_forum' => events_admin_forum_input($mybb->get_input('event_forum')),
                 'events_archive_forum' => events_admin_forum_input($mybb->get_input('archive_forum')),
@@ -484,6 +500,26 @@ function events_admin_settings()
         "User group for 501st Members (required for Legion ID validation)",
         $form->generate_select_box("501st_members_group", $user_groups, events_admin_settings_value('501st_members_group', 'events_501st_members_group')));
     
+    // Invited wranglers. The maximum and the default only mean anything while the feature
+    // is on, so they are hidden with it, the same way the check's rows are.
+    $guests_enabled = events_admin_settings_value('guests_enabled', 'events_guests_enabled');
+    $form_container->output_row("Members Can Invite Additional Wranglers",
+        "Members of the Garrison Members Group can sign up wranglers who have no forum account. Each one takes a wrangler place, and is waitlisted like anybody else once the event is full.",
+        $form->generate_yes_no_radio("guests_enabled", (string)$guests_enabled === '1' ? '1' : '0', true,
+            array("id" => "guests_enabled_yes"), array("id" => "guests_enabled_no")),
+        "", array(), array("id" => "row_guests_enabled"));
+
+    $form_container->output_row("Invited Wranglers per Member",
+        "How many wranglers each member can invite to an event",
+        $form->generate_numeric_field("guests_max", events_admin_settings_value('guests_max', 'events_guests_max'), array("id" => "guests_max", "min" => 1, "max" => EVENTS_GUESTS_MAX_LIMIT)),
+        "guests_max", array(), array("id" => "row_guests_max"));
+
+    $form_container->output_row("On for New Events",
+        "Whether a new event starts with invited wranglers allowed. Each event can change it.",
+        $form->generate_yes_no_radio("guests_default", (string)events_admin_settings_value('guests_default', 'events_guests_default') === '1' ? '1' : '0', true,
+            array("id" => "guests_default_yes"), array("id" => "guests_default_no")),
+        "", array(), array("id" => "row_guests_default"));
+
     // Troop report forum
     $form_container->output_row("Troop Report Forum",
         "Forum where troop reports should be posted",
@@ -522,6 +558,24 @@ function events_admin_settings()
     if (!yes || !no) { return; }
 
     var rows = [document.getElementById('row_wwcc_name'), document.getElementById('row_wwcc_field')];
+
+    function update() {
+        for (var i = 0; i < rows.length; i++) {
+            if (rows[i]) { rows[i].style.display = yes.checked ? '' : 'none'; }
+        }
+    }
+
+    yes.addEventListener('change', update);
+    no.addEventListener('change', update);
+    update();
+})();
+
+(function () {
+    var yes = document.getElementById('guests_enabled_yes');
+    var no = document.getElementById('guests_enabled_no');
+    if (!yes || !no) { return; }
+
+    var rows = [document.getElementById('row_guests_max'), document.getElementById('row_guests_default')];
 
     function update() {
         for (var i = 0; i < rows.length; i++) {

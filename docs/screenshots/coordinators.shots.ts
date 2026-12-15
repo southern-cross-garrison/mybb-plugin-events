@@ -7,6 +7,8 @@ import { test, expect } from '../../tests/helpers/fixtures';
 import { loginAs } from '../../tests/helpers/auth';
 import { createRsvp, fixtures, getEventDays } from '../../tests/helpers/db';
 import { relativeToTestNow } from '../../tests/helpers/clock';
+import { withSettings } from '../../tests/helpers/settings';
+import { signUpThroughWizard } from '../../tests/helpers/rsvp';
 import { createAnnouncedEvent } from './events';
 import { ring, shot } from './annotate';
 
@@ -189,5 +191,61 @@ test.describe('coordinators', () => {
 		await page.locator('#troop_report_submit').click();
 		await page.waitForURL(/showthread\.php/);
 		await shot(page.locator('[id^="post_"]').first(), 'coordinators/troop-report-posted');
+	});
+
+	test('arrival time, props and invited wranglers on the event form', async ({ page }) => {
+		const restore = await withSettings({ events_guests_enabled: '1' });
+		try {
+			await loginAs(page, 'gec');
+			await page.goto('/manage_event.php');
+			await page.locator('#event_form_title').fill('Westmead Children’s Hospital Visit');
+			const field = (control: string) =>
+				page.locator(control).locator('xpath=ancestor::*[contains(@class,"events_field")][1]');
+			await ring(field('#event_form_arrival_time'));
+			await shot(page.locator('#manage_event_page'), 'coordinators/event-form-arrival');
+
+			await ring(field('#event_form_props_allowed'), field('#event_form_guests_allowed'));
+			await shot(page.locator('#manage_event_page'), 'coordinators/event-form-options');
+		} finally {
+			await restore();
+		}
+	});
+
+	test('invited wranglers on the attendance sheet', async ({ page }) => {
+		const restore = await withSettings({ events_guests_enabled: '1', events_guests_max: '2' });
+		try {
+			const eventId = await createAnnouncedEvent({
+				title: 'Westmead Children’s Hospital Visit',
+				start: { days: 12 },
+				end: { days: 12, hours: 3 },
+				guestsAllowed: true,
+			});
+			await createRsvp(eventId, 'trooper2', { costumes: [TD] });
+			await createRsvp(eventId, 'wrangler', { role: 'wrangler' });
+
+			await loginAs(page, 'trooper1');
+			await signUpThroughWizard(page, eventId, {
+				role: 'wrangler',
+				guests: [{ name: 'Jane Smith' }],
+			});
+
+			// Who is Attending, as the coordinator sees it: no × beside the guest, who goes
+			// when the member who brought them is removed.
+			await loginAs(page, 'gec');
+			await page.goto(`/event.php?id=${eventId}`);
+			await ring(
+				page.locator('#rsvp_list .rsvp_row_guest'),
+				page.locator('#rsvp_list .rsvp_remove[data-username="trooper1"]')
+			);
+			await shot(page.locator('#rsvp_list'), 'coordinators/who-is-attending-guests');
+
+			await page.goto(`/event.php?id=${eventId}&action=attendance`);
+			await ring(page.locator('tbody.attendee_group[data-guest]'));
+			await shot(page.locator('.events_page_wrap'), 'coordinators/attendance-sheet-guests', {
+				crop: false,
+			});
+		} finally {
+			await restore();
+		}
 	});
 });

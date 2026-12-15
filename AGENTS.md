@@ -499,6 +499,21 @@ baseline picks the change up.
   comes to catch exactly that. Costumes are a snapshot taken at count time; date and region
   are joined from the event, so a region rename needs nothing here.
 
+- _Where_ a member is named decides what they are credited with:
+  `events_attendance_sections()` splits the report's BBCode at its roster headings (a
+  heading naming troopers credits trooping, one naming wranglers credits wrangling, and
+  everything else - location, write-up - credits nobody), and the matching rule runs on
+  each section. A report with no roster headings at all returns null and is read the old
+  way, each signup in its own role against the whole text, so reports posted before this
+  still recount the same. A new list in the draft needs a heading the parser reads, or the
+  people in it are credited with nothing. A trooping credit carries the trooper signup's
+  costumes; a wrangling one carries none. Wrangling goes only to a member with a wrangler
+  signup, or to a trooper signup that earned no trooping credit (wrangled on the day) -
+  never on top of trooping, so trooper is evaluated before wrangler. Before any of it,
+  `events_attendance_without_guest_hosts()` cuts every line from "guest of" to its end:
+  being named as a guest's host is not being there, and a member whose guest came without
+  them gets nothing.
+
 - MyBB's Admin CP `generate_select_box()` writes each option's key into `value=""` as it
   is, and compares the selection with the key as it is. A select whose keys are
   board-supplied text - a region - needs its keys _and_ its selected value passed through
@@ -524,6 +539,27 @@ baseline picks the change up.
   long as the member holds that day - which is why `events_write_signup()` diffs claims
   rather than deleting and re-inserting them. Re-inserting on every save would send a member
   to the back of the waitlist for changing their costume.
+
+- Invited wranglers (guests with no forum account) are _not_ `rsvps` rows. They live in
+  `event_plugin_rsvp_guests` and `_rsvp_guest_days`, and are merged into the `wrangler`
+  queues only, by `events_signup_queues()`: each guest entry's `member` is `guest:<id>` and
+  its `host_member` the inviting member's key. Claims are to the second and guests' ids
+  are in a table of their own, so within one second a guest sorts directly behind its
+  member's last claim on that place (`events_merge_queue()`), not behind every member: a
+  member signing up in the same second as somebody's guests otherwise jumped them. Kept apart on purpose: dozens of queries read every `rsvps` row
+  as a member to PM, roster to Connect, credit or remind, and a guest none of them knows
+  about is merely left out, where a guest row among them would be PM'd or credited. So
+  anything that _lists_ signups has to add guests itself - `events_get_guests()` returns
+  them shaped like attendees (`is_guest`, the host's contact details, the guest's own
+  WWCC) and `events_compare_queue_order()` sorts a mixed waitlist - and anything that
+  _counts_ wrangler places has to count them, as `events_rsvp_count()` and the events
+  listing's subquery do. Moves are grouped under the host for their PM
+  (`events_grouped_move_places()`). Guests go with their member's signup:
+  `events_write_signup()` with empty days deletes them, and with days re-syncs their claims
+  to the member's days (`events_write_guests()`, which diffs by id so a rename keeps the
+  place). `null` guests leaves them alone, which is what every caller but the wizard passes.
+  The troop report lists them as `Name - guest of host` under Wranglers; the host is
+  credited nothing for it only because the recount cuts "guest of ..." off each line.
 
 - An event is a troop or a social event (`event_type`), and the roles it takes follow from
   that: `events_event_roles($event)` is trooper and wrangler for a troop and `attendee` alone

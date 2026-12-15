@@ -114,9 +114,10 @@ $preapproval_requirements = $preapproval_enabled ? events_preapproval_requiremen
  * @param array $event
  * @param array $role_days
  * @param array $costumes
+ * @param array|null $guests The wranglers the member is inviting; null leaves them be
  * @return bool|string As events_save_signup()
  */
-function events_rsvp_save(array $event, array $role_days, array $costumes)
+function events_rsvp_save(array $event, array $role_days, array $costumes, $guests = null)
 {
     global $mybb;
 
@@ -133,7 +134,168 @@ function events_rsvp_save(array $event, array $role_days, array $costumes)
         return true;
     }
 
-    return events_save_signup($event['id'], $mybb->user['uid'], $role_days, $costumes);
+    return events_save_signup($event['id'], $mybb->user['uid'], $role_days, $costumes, $guests);
+}
+
+/**
+ * What is wrong with the wranglers a member is inviting, or nothing.
+ *
+ * Guests already signed up are always allowed to stay, whatever the board allows now; a
+ * new one needs the member to be able to invite, and room under their limit.
+ *
+ * @param array $guests From the form: list of array(id, name, wwcc)
+ * @param array $existing The member's current guests, by id
+ * @param int $limit events_guest_limit()
+ * @param bool $requires_wwcc
+ * @return string[]
+ */
+function events_rsvp_guest_errors(array $guests, array $existing, $limit, $requires_wwcc)
+{
+    $errors = array();
+    $new = 0;
+    foreach($guests as $guest)
+    {
+        if(my_strlen($guest['name']) > EVENTS_GUEST_NAME_MAX_LENGTH)
+        {
+            $errors['name'] = 'A wrangler\'s name can be at most ' . EVENTS_GUEST_NAME_MAX_LENGTH . ' characters.';
+        }
+        if($requires_wwcc && $guest['wwcc'] === '')
+        {
+            $errors['wwcc'] = 'Please enter a ' . events_wwcc_name() . ' for each wrangler you are inviting.';
+        }
+        if(!$guest['id'])
+        {
+            $new++;
+        }
+    }
+
+    $most = max($limit, count($existing));
+    if($new > 0 && $limit === 0)
+    {
+        $errors['limit'] = 'You cannot invite wranglers to this event.';
+    }
+    elseif(count($guests) > $most)
+    {
+        $errors['limit'] = 'You can invite at most ' . $most . ' ' . ($most === 1 ? 'wrangler' : 'wranglers') . '.';
+    }
+
+    return array_values($errors);
+}
+
+/**
+ * Where each guest would stand, before the save decides it under the lock: one already
+ * holding a claim keeps it, and a new claim joins the back of its queue behind the
+ * member's own.
+ *
+ * @param array $event
+ * @param array $role_days
+ * @param array $guests From the form
+ * @param array $existing The member's current guests, by id
+ * @param array $queues From events_signup_queues()
+ * @param int $uid
+ * @return array guest index => 'attending', 'some' or 'waitlisted'
+ */
+function events_rsvp_guest_outcomes(array $event, array $role_days, array $guests, array $existing, array $queues, $uid)
+{
+    $cap = events_event_cap($event, 'wrangler');
+    $key = events_member_key('', $uid);
+
+    $places = array();
+    foreach($role_days as $role => $day_ids)
+    {
+        foreach($day_ids as $day_id)
+        {
+            $places[(int)$day_id] = true;
+        }
+    }
+    $places = empty($places) ? array(0) : array_keys($places);
+
+    // How long each queue is once the member's own new wrangling claims and the guests
+    // they are dropping are accounted for.
+    $kept = array();
+    foreach($guests as $guest)
+    {
+        if($guest['id'])
+        {
+            $kept[$guest['id']] = true;
+        }
+    }
+    $lengths = array();
+    foreach($places as $place)
+    {
+        $queue = isset($queues['wrangler'][$place]) ? $queues['wrangler'][$place] : array();
+        $length = 0;
+        $member_holds = false;
+        foreach($queue as $claim)
+        {
+            if($claim['guest_id'] && isset($existing[$claim['guest_id']]) && !isset($kept[$claim['guest_id']]))
+            {
+                continue;
+            }
+            $member_holds = $member_holds || $claim['member'] === $key;
+            $length++;
+        }
+        $wrangling = isset($role_days['wrangler']) && ($place === 0 || in_array($place, array_map('intval', $role_days['wrangler']), true));
+        $lengths[$place] = $length + ($wrangling && !$member_holds ? 1 : 0);
+    }
+
+    $outcomes = array();
+    foreach($guests as $index => $guest)
+    {
+        $attending = 0;
+        foreach($places as $place)
+        {
+            $held = $guest['id'] && isset($existing[$guest['id']]) ? $existing[$guest['id']] : null;
+            if($held && $place && isset($held['day_status'][$place]))
+            {
+                $status = $held['day_status'][$place];
+            }
+            elseif($held && !$place && empty($held['days']))
+            {
+                $status = $held['status'];
+            }
+            else
+            {
+                $status = ($cap === 0 || $lengths[$place] < $cap) ? 'attending' : 'waitlisted';
+                $lengths[$place]++;
+            }
+
+            if($status === 'attending')
+            {
+                $attending++;
+            }
+        }
+
+        $outcomes[$index] = $attending === count($places) ? 'attending' : ($attending === 0 ? 'waitlisted' : 'some');
+    }
+
+    return $outcomes;
+}
+
+/**
+ * The invited wranglers as a summary line: names, and where each one is waiting.
+ *
+ * @param array $guests list of array(name)
+ * @param array $outcomes index => 'attending', 'some' or 'waitlisted'
+ * @param string $id
+ * @return string
+ */
+function events_rsvp_guest_summary(array $guests, array $outcomes, $id)
+{
+    if(empty($guests))
+    {
+        return '';
+    }
+
+    $names = array();
+    foreach($guests as $index => $guest)
+    {
+        $outcome = isset($outcomes[$index]) ? $outcomes[$index] : 'attending';
+        $names[] = '<span class="rsvp_guest_name">' . htmlspecialchars_uni($guest['name']) . '</span>'
+            . ($outcome === 'waitlisted' ? ' (waitlist)' : ($outcome === 'some' ? ' (waitlist on some days)' : ''));
+    }
+
+    return '<p id="' . $id . '"><strong>Invited wranglers:</strong> ' . implode(', ', $names) . '</p>';
 }
 
 /**
@@ -439,6 +601,68 @@ if(!$costume_choice && in_array('trooper', $roles, true))
 
 $signup_costumes = events_rsvp_signup_costumes($selected_costumes, $preapproval);
 
+// Invited wranglers. Offered to a member who can invite them, and to one who already has
+// some - who may keep or drop them whatever the board allows now. The box opens the list
+// the same way the per-day checkbox opens the grid, and like it, the list counts only
+// while it is open: closing it is inviting nobody.
+$existing_guests = array();
+foreach(events_get_user_guests($event_id) as $guest)
+{
+    $existing_guests[$guest['id']] = $guest;
+}
+$guest_limit = events_guest_limit($event);
+$guest_slots = max($guest_limit, count($existing_guests));
+$guests_require_wwcc = events_event_requires_wwcc($event);
+
+$selected_guests = array();
+if($attendance_posted)
+{
+    $bring_guests = $guest_slots > 0 && $mybb->get_input('bring_guests', MyBB::INPUT_INT) === 1;
+    if($bring_guests)
+    {
+        $seen = array();
+        foreach((array)$mybb->get_input('guests', MyBB::INPUT_ARRAY) as $row)
+        {
+            if(!is_array($row))
+            {
+                continue;
+            }
+
+            $name = isset($row['name']) && is_string($row['name']) ? trim($row['name']) : '';
+            if($name === '')
+            {
+                continue;
+            }
+
+            // An id that is not one of the member's own guests, or one given twice, is a
+            // new guest: it can only ever name a place the member already holds.
+            $id = isset($row['id']) && is_scalar($row['id']) ? (int)$row['id'] : 0;
+            if(!isset($existing_guests[$id]) || isset($seen[$id]))
+            {
+                $id = 0;
+            }
+            $seen[$id] = true;
+
+            $selected_guests[] = array(
+                'id'   => $id,
+                'name' => $name,
+                'wwcc' => isset($row['wwcc']) && is_string($row['wwcc']) ? my_substr(trim($row['wwcc']), 0, 64) : '',
+            );
+        }
+    }
+}
+else
+{
+    foreach($existing_guests as $guest)
+    {
+        $selected_guests[] = array('id' => $guest['id'], 'name' => $guest['name'], 'wwcc' => $guest['wwcc']);
+    }
+    $bring_guests = !empty($selected_guests);
+}
+$guest_errors = events_rsvp_guest_errors($selected_guests, $existing_guests, $guest_limit, $guests_require_wwcc);
+// What the save is given: null where the member could never have had any.
+$guests_to_save = $guest_slots > 0 ? $selected_guests : null;
+
 // Whether the costumes on screen are the Legion's, which earns them a notice saying where
 // to look if they are wrong. Decided when the attendance step is answered and carried
 // from there like every other selection.
@@ -487,6 +711,11 @@ if($mybb->request_method === 'post')
         elseif(empty($role_days))
         {
             $errors[] = $has_days ? 'Please choose at least one day to attend.' : 'Please choose how you will be attending.';
+            $render = 'attendance';
+        }
+        elseif(!empty($guest_errors))
+        {
+            $errors = array_merge($errors, $guest_errors);
             $render = 'attendance';
         }
         else
@@ -620,6 +849,11 @@ if($mybb->request_method === 'post')
             $errors[] = $has_days ? 'Please choose at least one day to attend.' : 'Please choose how you will be attending.';
             $render = 'attendance';
         }
+        elseif(!empty($guest_errors))
+        {
+            $errors = array_merge($errors, $guest_errors);
+            $render = 'attendance';
+        }
         elseif(!empty($missing))
         {
             $errors[] = 'Please complete every required field.';
@@ -637,7 +871,7 @@ if($mybb->request_method === 'post')
         }
         else
         {
-            $saved = events_rsvp_save($event, $role_days, $signup_costumes);
+            $saved = events_rsvp_save($event, $role_days, $signup_costumes, $guests_to_save);
             if($saved === 'excluded')
             {
                 error(events_signup_lock_message('excluded'));
@@ -735,6 +969,17 @@ if($render === 'success')
     $rsvp_summary = events_signup_summary_html($event_days, $role_days, 'rsvp_summary')
         . events_signup_waitlist_html($event_days, $outcomes, 'rsvp_summary');
 
+    // Read back, like the member's own places: the save decided where each guest stands.
+    $saved_guests = events_get_user_guests($event_id);
+    $saved_outcomes = array();
+    foreach($saved_guests as $index => $guest)
+    {
+        $statuses = empty($guest['day_status']) ? array($guest['status']) : array_values($guest['day_status']);
+        $attending = count(array_keys($statuses, 'attending', true));
+        $saved_outcomes[$index] = $attending === count($statuses) ? 'attending' : ($attending === 0 ? 'waitlisted' : 'some');
+    }
+    $rsvp_summary .= events_rsvp_guest_summary($saved_guests, $saved_outcomes, 'rsvp_summary_guests');
+
     // A place in a queue is not on anybody's calendar yet.
     $rsvp_calendar_menu = events_rsvp_calendar_menu($event_id, $waitlist_extent !== 'all');
 
@@ -809,6 +1054,16 @@ $attendance_state = $has_days
 if($costumes_from_api)
 {
     $attendance_state .= '<input type="hidden" name="costumes_from_api" value="1" />';
+}
+if($bring_guests && !$withdrawing)
+{
+    $attendance_state .= '<input type="hidden" name="bring_guests" value="1" />';
+    foreach($selected_guests as $index => $guest)
+    {
+        $attendance_state .= '<input type="hidden" name="guests[' . (int)$index . '][id]" value="' . (int)$guest['id'] . '" />'
+            . '<input type="hidden" name="guests[' . (int)$index . '][name]" value="' . htmlspecialchars_uni($guest['name']) . '" />'
+            . '<input type="hidden" name="guests[' . (int)$index . '][wwcc]" value="' . htmlspecialchars_uni($guest['wwcc']) . '" />';
+    }
 }
 
 $preapproval_state = $preapproval !== ''
@@ -967,6 +1222,41 @@ if($rsvp_step === 'attendance')
         }
 
         $rsvp_body .= '</div>' . events_signup_days_script();
+    }
+
+    // Invited wranglers, a box for each the member may have. A blank box invites nobody,
+    // so emptying one is how a guest is taken off.
+    if($guest_slots > 0)
+    {
+        $wwcc_label = htmlspecialchars_uni(events_wwcc_name());
+        $rows = '';
+        for($index = 0; $index < $guest_slots; $index++)
+        {
+            $guest = isset($selected_guests[$index]) ? $selected_guests[$index] : array('id' => 0, 'name' => '', 'wwcc' => '');
+            $rows .= '<div class="signup_guest" data-guest-index="' . $index . '">'
+                . ($guest['id'] ? '<input type="hidden" name="guests[' . $index . '][id]" value="' . (int)$guest['id'] . '" />' : '')
+                . '<div class="events_field">'
+                . '<label class="events_label" for="guest_' . $index . '_name">Wrangler ' . ($index + 1) . '</label>'
+                . '<input type="text" class="events_input" id="guest_' . $index . '_name" name="guests[' . $index . '][name]"'
+                . ' maxlength="' . EVENTS_GUEST_NAME_MAX_LENGTH . '" value="' . htmlspecialchars_uni($guest['name']) . '" />'
+                . '</div>';
+            if($guests_require_wwcc)
+            {
+                $rows .= '<div class="events_field">'
+                    . '<label class="events_label" for="guest_' . $index . '_wwcc">' . $wwcc_label . '</label>'
+                    . '<input type="text" class="events_input" id="guest_' . $index . '_wwcc" name="guests[' . $index . '][wwcc]"'
+                    . ' maxlength="64" value="' . htmlspecialchars_uni($guest['wwcc']) . '" />'
+                    . '</div>';
+            }
+            $rows .= '</div>';
+        }
+
+        $rsvp_body .= '<div class="signup_guests_section">'
+            . '<input type="checkbox" class="signup_bring_guests" id="signup_bring_guests" name="bring_guests" value="1"'
+            . ($bring_guests ? ' checked="checked"' : '') . ' aria-controls="signup_guests" />'
+            . '<label class="signup_bring_guests_label" for="signup_bring_guests">I am bringing wranglers who are not on the forum</label>'
+            . '<div class="signup_guests" id="signup_guests">' . $rows . '</div>'
+            . '</div>';
     }
 }
 elseif($rsvp_step === 'prerequisites')
@@ -1157,7 +1447,10 @@ elseif($rsvp_step === 'confirm')
     }
 
     $rsvp_body .= events_signup_summary_html($event_days, $role_days, 'confirm')
-        . events_signup_waitlist_html($event_days, $outcomes, 'confirm');
+        . events_signup_waitlist_html($event_days, $outcomes, 'confirm')
+        . events_rsvp_guest_summary($selected_guests,
+            events_rsvp_guest_outcomes($event, $role_days, $selected_guests, $existing_guests, $queues, $mybb->user['uid']),
+            'confirm_guests');
 
     if(!empty($signup_costumes))
     {

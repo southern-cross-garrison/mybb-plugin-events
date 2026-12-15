@@ -10,6 +10,8 @@ import { Image } from 'astro:assets';
 
 import joinWaitlist from '../../../assets/screenshots/members/join-waitlist-button.png';
 import waitlisted from '../../../assets/screenshots/members/waitlisted-status.png';
+import guestWaitlisted from '../../../assets/screenshots/members/guest-waitlisted.png';
+import guestPlacePm from '../../../assets/screenshots/members/guest-place-pm.png';
 
 ## Join a waitlist
 
@@ -43,6 +45,19 @@ messaged too.
 ## Multi-day events
 
 Each day has its own queue, so you can have a place one day and be waiting for another.
+
+## Invited wranglers
+
+Wranglers you [bring who aren't on the forum](../signing-up/#bring-wranglers-who-arent-on-the-forum)
+queue for wrangler places like everyone else. They have their own places in the queue, so
+one of them can be waiting while you have a place.
+
+<Image src={guestWaitlisted} alt="An invited wrangler on the waitlist, marked Guest of Ash" />
+
+When one of them gets a place, or loses one because the limit was lowered, you're sent a
+private message, since they aren't on the forum to get it themselves.
+
+<Image src={guestPlacePm} alt="The private message saying your guest has a place" />
 
 ## Leave the waitlist
 

@@ -9,6 +9,7 @@ import { Aside, Steps } from '@astrojs/starlight/components';
 import { Image } from 'astro:assets';
 
 import removeDialog from '../../../assets/screenshots/coordinators/remove-signup.png';
+import guests from '../../../assets/screenshots/coordinators/who-is-attending-guests.png';
 
 ## Who's signed up
 
@@ -34,6 +35,17 @@ For contact details, use the [attendance sheet](../attendance-sheet/).
 
 This removes their whole signup, all days and roles. If there's a waitlist, the next
 person gets the place.
+
+## Invited wranglers
+
+If the event allows [invited wranglers](../creating-events/#invited-wranglers), members can
+bring wranglers who aren't on the forum. They're listed in **Who is Attending** with
+**Guest of** and the member who brought them.
+
+<Image src={guests} alt="An invited wrangler marked Guest of trooper1, and the × beside trooper1 circled" />
+
+They have no **×** of their own. Removing the member who brought them removes them too.
+To remove just one, ask the member to update their signup.
 
 ## Removing the point of contact
 
@@ -61,6 +73,7 @@ waitlist.
 - On multi-day events, each day has its own limit and waitlist.
 - Waitlisted people are listed on the attendance sheet as **W1**, **W2** and so on, so you
   can call down the list on the day.
+- Invited wranglers count towards **Maximum Wranglers** and queue like everyone else.
 
 <Aside type="tip" title="Someone came off the waitlist on the day?">
   Add them to the troop report so their troop is counted. See

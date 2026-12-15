@@ -337,6 +337,8 @@ function events_render_event_card(array $event, $thread_id = 0)
     {
         $attendees = array_merge($attendees, events_get_attendees($event_id, array('costume' => $filter_costume, 'day' => $filter_day, 'role' => $role)));
     }
+    // Invited wranglers after the members wrangling, each named with who invited them.
+    $attendees = array_merge($attendees, events_get_guests($event_id, array('costume' => $filter_costume, 'day' => $filter_day)));
 
     $filter_day_select = '';
     if(!empty($event_days))
@@ -359,7 +361,8 @@ function events_render_event_card(array $event, $thread_id = 0)
     $remove_links = array();
     $full_mirror = events_connect_is_full_mirror($event);
     $remove_link = function(array $attendee) use ($is_gec, $event, $full_mirror, &$remove_links) {
-        if(!$is_gec || $full_mirror)
+        // A guest comes off with the member who invited them.
+        if(!$is_gec || $full_mirror || !empty($attendee['is_guest']))
         {
             return '';
         }
@@ -394,10 +397,11 @@ function events_render_event_card(array $event, $thread_id = 0)
             'rsvp_date'     => events_format_date($attendee['rsvp_date']),
         );
 
-        $rsvp_rows .= '<li class="rsvp_row' . ($attendee['is_connect'] ? ' rsvp_row_connect' : '') . '"' . events_attendee_data_attributes($attendee) . '>';
+        $rsvp_rows .= '<li class="rsvp_row' . ($attendee['is_connect'] ? ' rsvp_row_connect' : '') . (!empty($attendee['is_guest']) ? ' rsvp_row_guest' : '') . '"' . events_attendee_data_attributes($attendee) . '>';
         $rsvp_rows .= '<span class="rsvp_username">' . htmlspecialchars_uni($attendee['display_name']) . '</span>';
         $rsvp_rows .= '<span class="rsvp_role event_pill event_pill_' . $attendee['role'] . '">'
                     . events_role_label($attendee['role']) . '</span>';
+        $rsvp_rows .= events_guest_of_html($attendee);
 
         foreach($details as $class => $value)
         {
@@ -475,17 +479,19 @@ function events_render_card_waitlist($event_id, array $event_days, $filter_costu
             'status'  => 'waitlisted',
         )));
     }
+    $waiting = array_merge($waiting, events_get_guests($event_id, array(
+        'costume' => $filter_costume,
+        'day'     => $filter_day,
+        'status'  => 'waitlisted',
+    )));
 
     if(empty($waiting))
     {
         return '';
     }
 
-    // The two roles are fetched apart and put back into one queue order.
-    usort($waiting, function($a, $b) {
-        $compared = strcmp($a['queued_at'], $b['queued_at']);
-        return $compared !== 0 ? $compared : $a['rsvp_id'] - $b['rsvp_id'];
-    });
+    // The two roles and the guests are fetched apart and put back into one queue order.
+    usort($waiting, 'events_compare_queue_order');
 
     $rows = '';
     foreach($waiting as $member)
@@ -500,7 +506,8 @@ function events_render_card_waitlist($event_id, array $event_days, $filter_costu
         $rows .= '<li class="waitlist_row"' . events_attendee_data_attributes($member) . ' data-role="' . $member['role'] . '">'
             . '<span class="rsvp_username">' . htmlspecialchars_uni($member['display_name']) . '</span>'
             . '<span class="rsvp_role event_pill event_pill_' . $member['role'] . '">' . events_role_label($member['role']) . '</span>'
-            . '<span class="event_pill event_pill_waitlisted">Waitlisted</span>';
+            . '<span class="event_pill event_pill_waitlisted">Waitlisted</span>'
+            . events_guest_of_html($member);
 
         if(!empty($day_labels))
         {
@@ -529,10 +536,33 @@ function events_render_card_waitlist($event_id, array $event_days, $filter_costu
 function events_attendee_data_attributes(array $attendee)
 {
     $html = ' data-member="' . htmlspecialchars_uni($attendee['member']) . '"';
+
+    // An invited wrangler has no uid of their own, and the member's is not theirs.
+    if(!empty($attendee['is_guest']))
+    {
+        return $html . ' data-guest="' . (int)$attendee['guest_id'] . '" data-host-uid="' . (int)$attendee['uid'] . '"';
+    }
+
     if(!$attendee['is_connect'])
     {
         $html .= ' data-uid="' . (int)$attendee['uid'] . '"';
     }
 
     return $html;
+}
+
+/**
+ * "Guest of casey" on an invited wrangler's row, or nothing on anybody else's.
+ *
+ * @param array $attendee From events_get_attendees() or events_get_guests()
+ * @return string
+ */
+function events_guest_of_html(array $attendee)
+{
+    if(empty($attendee['is_guest']))
+    {
+        return '';
+    }
+
+    return '<span class="rsvp_detail rsvp_guest_of">Guest of ' . htmlspecialchars_uni($attendee['host_name']) . '</span>';
 }

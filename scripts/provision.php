@@ -417,6 +417,10 @@ $plugin_settings = array(
     // The region list is editable, so the suite pins it rather than inheriting whatever
     // a previous run's settings page left behind.
     'events_regions' => 'Sydney,Hunter,Canberra,Other',
+    // Invited wranglers are off until a test turns them on (tests/e2e/invited-wranglers.spec.ts).
+    'events_guests_enabled' => '0',
+    'events_guests_max' => '1',
+    'events_guests_default' => '0',
     // Same for the event timezone, and it has to match the container's own clock (UTC,
     // see docker/php.ini): the suite drives time by moving that clock and asserts on
     // dates rendered from it, so any other zone would offset every one of those reads.

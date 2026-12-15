@@ -1,0 +1,86 @@
+---
+title: Invited wranglers
+description: Let garrison members bring wranglers who aren't on the forum, and see them on the RSVPs tab.
+sidebar:
+  order: 2.5
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+import { Image } from 'astro:assets';
+
+import settings from '../../../assets/screenshots/admins/invited-wranglers-settings.png';
+import eventForm from '../../../assets/screenshots/admins/invited-wranglers-event-form.png';
+import rsvps from '../../../assets/screenshots/admins/invited-wranglers-rsvps.png';
+
+Members often bring friends along to help on the day, and those friends usually have no
+forum account. With invited wranglers turned on, a garrison member can name them when they
+sign up. Each one takes a wrangler place, so the coordinator knows who's coming and the
+attendance sheet has a way to reach them.
+
+## Turn it on
+
+<Steps>
+
+1. Go to **Admin CP** > **Event Management** > **Settings**.
+
+2. Check **Garrison Members Group** is set. Only members of that group can bring wranglers.
+
+3. Set **Members Can Invite Additional Wranglers** to **Yes**. Two more settings appear:
+
+   - **Invited Wranglers per Member**: how many each member can bring to one event, from
+     1 to 20.
+   - **On for New Events**: whether new events start with invited wranglers allowed.
+
+   <Image src={settings} alt="Garrison Members Group and Members Can Invite Additional Wranglers circled" />
+
+4. Click **Save Settings**.
+
+</Steps>
+
+## Allow it on an event
+
+Each troop has an **Invited Wranglers** box, on the Admin CP's event form and on the
+coordinators' form on the forum. New events start ticked or unticked according to
+**On for New Events**. Social events never have it.
+
+<Image src={eventForm} alt="The Invited Wranglers box circled on the Admin CP event form" />
+
+## See who's coming
+
+On the [RSVPs](../rsvps/) tab, each invited wrangler is listed by name, followed by
+**guest of** and the member who brought them. Like everyone else, they're in the signups
+list if they have a place, or in the waitlist in queue order if they don't.
+
+<Image src={rsvps} alt="Two invited wranglers on the RSVPs tab, one with a place and one on the waitlist" />
+
+On the [attendance sheet](../../coordinators/attendance-sheet/#invited-wranglers), their row
+has the member's mobile and emergency contact, and their own WWCC number if the event needs
+one.
+
+## How places work
+
+- Each invited wrangler counts towards **Maximum Wranglers**. If the event is full, they
+  join the waitlist, and the member is sent a PM when they get a place.
+- They have their own place in the queue, so an invited wrangler can have a place while
+  the member who brought them is waiting, or the other way round.
+- On multi-day events, they come on the same days as the member.
+- They're removed when the member pulls out, is removed by a coordinator, is excluded from
+  the event, or is deleted.
+
+## Troop credit and reports
+
+Invited wranglers have no account, so they're never counted on **Reports** or My Troops.
+The troop report draft lists them under **Wranglers** as `Jane Smith - guest of trooper1`.
+That line doesn't credit the member who brought them. Members are only credited for the
+lists they're on themselves.
+
+## Turning it off
+
+Setting **Members Can Invite Additional Wranglers** to **No**, unticking an event's box, or
+lowering **Invited Wranglers per Member** stops new invitations. Invited wranglers who are
+already signed up stay.
+
+<Aside>
+  Invited wranglers aren't sent to boards connected through
+  [Garrison Connect](../garrison-connect/), and events from another board can't take them.
+</Aside>

@@ -1,0 +1,119 @@
+---
+title: Garrison Connect
+description: Link your board to another garrison's, so each can publish its events on the other.
+sidebar:
+  order: 8
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+import { Image } from 'astro:assets';
+import connect from '../../../assets/screenshots/admins/garrison-connect.png';
+
+Garrison Connect links your board to another garrison's board that also runs Event
+Management. Each board chooses which of its events to send to the other, and members can
+sign up to the other garrison's events without an account there.
+
+It's on **Admin CP** > **Event Management** > **Garrison Connect**.
+
+<Image src={connect} alt="The Garrison Connect tab, with a request's Approve button circled" />
+
+## Before you connect
+
+<Steps>
+
+1. Click **Edit** under **This Garrison** and fill in **Garrison Name**. This is what your
+   garrison is called on other boards, and what your members are shown under there, for
+   example "Southern Cross Garrison: casey". Nothing connects until it's set.
+
+2. Optionally, upload a **Logo**. It's shown with requests you send and on your events on
+   other boards.
+
+3. Click **Test this board's address**. It checks the other board will be able to reach
+   yours.
+
+</Steps>
+
+Your board's address has to start with `https://`. If the test fails, ask your webmaster.
+The server needs an up-to-date certificate store, outbound HTTPS, PHP's cURL extension and
+an accurate clock.
+
+**Accept Requests** decides whether other boards can ask to connect at all. Every request
+still needs your approval.
+
+## Connect to a board
+
+<Steps>
+
+1. Click **+ Connect to a Board** and enter the other garrison's forum address.
+
+2. Check the garrison name and address it shows, then send the request.
+
+3. An administrator on the other board approves or rejects it. You get a PM either way.
+
+</Steps>
+
+## Answer a request
+
+Requests from other boards are listed under **Requests waiting for you**, and every
+administrator gets a PM when one arrives.
+
+- **Approve** connects the two boards.
+- **Reject…** turns it down. You can add a note for them. Choose **Permanently** to block
+  that board from asking again. Blocked boards are listed under **Blocked Boards**, where
+  you can unblock them.
+- **Details** shows the request in full.
+
+## Choose what to send
+
+Nothing is sent until you choose it. Click the garrison's name under **Connections**:
+
+- **Send Automatically**: which of your regions' events go to them as they go live.
+- **Your Upcoming Events**: set any event to **Always** or **Never** for that board.
+  **Automatic** follows its region. Coordinators can make the same choice on the event
+  form, under **Garrison Connect**.
+- **Signups**: how your events appear on their board.
+  - **Out of territory**: the event shows your garrison's name and links back to your
+    board, which is where to sign up. Signing up on their board only adds people to their
+    own list.
+  - **Full**: their members sign up from their own board. You get their mobile, emergency
+    contact and WWCC for the attendance sheet. Your cutoffs, maximums and waitlist apply
+    to them like anyone else.
+
+Pending events are never sent, and nor are events in a region another unit runs or events
+another board sent you.
+
+Updates are sent every minute. If their board can't be reached, it keeps trying. **Send
+now** sends what's waiting straight away.
+
+## Events from another board
+
+Under **From** and the garrison's name, choose where their events go on your board:
+
+- **Default**: a region for everything they send, or **Don't show**.
+- Each of their regions can go to a region of yours, or **Don't show**.
+
+Their events are announced in that region's forum, under their garrison's name. You can't
+edit them. Only their board can. **Remove from This Board** takes one off your board, and it
+stays off until you click **Restore**.
+
+Their events keep their own timezone. An 8am event in Brisbane says 8am, labelled
+**Brisbane time**.
+
+## Troop reports
+
+Members of the other garrison are listed under their garrison in the troop report draft.
+Each board credits its own members, so they see the troop on their own My Troops.
+
+## Disconnect
+
+Either board can **Disconnect** at any time. When you do:
+
+- Their members are taken off your events that haven't happened yet. The next people on the
+  waitlist get their places.
+- Their events still to come are removed from your board. Past ones stay, archived.
+- Their members' contact details are deleted.
+
+<Aside type="caution">
+  Disconnecting can't be undone. To share events again, one board has to send a new
+  request.
+</Aside>

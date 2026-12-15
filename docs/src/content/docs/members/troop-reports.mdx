@@ -10,6 +10,7 @@ import { Image } from 'astro:assets';
 
 import createButton from '../../../assets/screenshots/members/create-troop-report-button.png';
 import reportForm from '../../../assets/screenshots/members/troop-report-form.png';
+import reportGuests from '../../../assets/screenshots/members/troop-report-guests.png';
 
 One troop report is needed per troop, and anyone who trooped can post it. It's what counts
 the troop towards everyone's [My Troops](../my-troops/).
@@ -46,6 +47,21 @@ Ash - trooper1 - TK-62815
 
 The username and Legion ID are how the troop is counted. If they're changed or removed,
 that person isn't credited.
+
+## Troopers and wranglers
+
+The draft lists people under headings such as **Garrison Troopers:** and **Wranglers:**.
+Each person is credited with the role of the heading they're listed under, whatever they
+signed up as. If someone signed up to troop but wrangled on the day, move their line under
+**Wranglers:**.
+
+Only the lists count. Naming someone in the **Mission Report** doesn't credit them.
+
+Wranglers brought by a member who aren't on the forum are listed as
+`Jane Smith - guest of trooper1`. They aren't credited with anything. The member who
+brought them is only credited if they're on a list themselves.
+
+<Image src={reportGuests} alt="A troop report draft with Jane Smith - guest of trooper1 under Wranglers" />
 
 <Aside type="tip" title="Made a mistake?">
   Edit the report's first post. The troop is recounted from the edited version.

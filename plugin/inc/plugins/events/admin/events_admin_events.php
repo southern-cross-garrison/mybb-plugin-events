@@ -326,6 +326,10 @@ function events_admin_edit_event()
         $container->output_row("Requires " . $wwcc_name, "Attendees must have a " . $wwcc_name . " on file", $form->generate_check_box("requires_wwcc", 1, "This event requires a " . $wwcc_name, array("id" => "requires_wwcc", "checked" => !empty($values['requires_wwcc']))), "requires_wwcc");
     }
     $container->output_row("Props", "", $form->generate_check_box("props_allowed", 1, "Blasters and other hand-held props (e.g. lightsabers) are allowed", array("id" => "props_allowed", "checked" => !empty($values['props_allowed']))), "props_allowed", array(), array("class" => "events_type_troop"));
+    if(events_guests_enabled())
+    {
+        $container->output_row("Invited Wranglers", "", $form->generate_check_box("guests_allowed", 1, "Members can invite additional wranglers", array("id" => "guests_allowed", "checked" => !empty($values['guests_allowed']))), "guests_allowed", array(), array("class" => "events_type_troop"));
+    }
     $container->output_row("Coordinator", "The member who manages this event", $form->generate_select_box("gec_user_id", events_coordinator_select_options($coordinators), $values['gec_user_id'], array("id" => "gec_user_id")), "gec_user_id");
     $container->output_row("Point of Contact", "Optional. Who attendees should contact about the event - yourself, or anybody signed up to it. Shown on the event page, and can open the attendance sheet.", $form->generate_select_box("poc_user_id", events_poc_options($event), $values['poc_user_id'], array("id" => "poc_user_id")), "poc_user_id");
 

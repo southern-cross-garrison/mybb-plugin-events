@@ -19,6 +19,8 @@ import {
 } from '../../tests/helpers/db';
 import { withSettings } from '../../tests/helpers/settings';
 import { relativeToTestNow } from '../../tests/helpers/clock';
+import { runPhp } from '../../tests/helpers/container';
+import { signUpThroughWizard } from '../../tests/helpers/rsvp';
 import { ring, shot } from './annotate';
 import { BORDER_REGION, createAnnouncedEvent, withBorderRegion } from './events';
 
@@ -297,6 +299,73 @@ test.describe('admins', () => {
 			await expect(page.locator('#costume_preapproval_requirements')).toBeVisible();
 			await ring(page.locator('#costume_preapproval_requirements'));
 			await shot(page.locator('#rsvp_page'), 'admins/preapproval-requirements', { minHeight: 360 });
+		} finally {
+			await restore();
+		}
+	});
+
+	test('garrison connect', async ({ page }) => {
+		// A connection and a request waiting, written straight into the tables: the picture is
+		// of the tab with boards on it, and the handshake needs a second board to answer.
+		const restore = await withSettings({ events_unit_name: 'Southern Cross Garrison' });
+		try {
+			await runPhp(`
+$peers = array(
+  array('address' => 'redback.example.org', 'unit_name' => 'Redback Garrison', 'direction' => 'outgoing', 'status' => 'active', 'activated_at' => TIME_NOW - 86400 * 40, 'requested_at' => TIME_NOW - 86400 * 41),
+  array('address' => 'outpost.example.org', 'unit_name' => 'Coastal Outpost', 'direction' => 'incoming', 'status' => 'awaiting', 'activated_at' => 0, 'requested_at' => TIME_NOW - 3600 * 5),
+);
+foreach($peers as $peer) {
+  $peer['base_url'] = 'https://'.$peer['address'];
+  $peer['request_id'] = md5($peer['address']);
+  $db->insert_query('event_plugin_connect_peers', array_map(array($db, 'escape_string'), $peer));
+}
+`);
+			await loginToAdminCp(page);
+			await gotoEventsAdmin(page, '&action=connect');
+			await expect(page.locator('#connect_requests')).toBeVisible();
+			await ring(page.locator('#connect_requests .button_yes').first());
+			await shot(page.locator('#content'), 'admins/garrison-connect', { crop: false });
+		} finally {
+			await restore();
+		}
+	});
+
+	test('invited wranglers', async ({ page }) => {
+		const restore = await withSettings({ events_guests_enabled: '1', events_guests_max: '2' });
+		try {
+			await loginToAdminCp(page);
+
+			// Turning it on: the group that decides who can invite, and the three settings.
+			await gotoEventsAdmin(page, '&action=settings');
+			const row = (control: string) => page.locator(control).locator('xpath=ancestor::tr[1]');
+			await ring(row('select[name="garrison_members_group"]'), page.locator('#row_guests_enabled'));
+			await shot(page.locator('#content'), 'admins/invited-wranglers-settings');
+
+			// The box on the Admin CP's event form.
+			await gotoEventsAdmin(page, '&action=add');
+			await ring(row('#guests_allowed'));
+			await shot(page.locator('#content'), 'admins/invited-wranglers-event-form');
+
+			// A member's guests on the RSVPs tab, one with a place and one waiting.
+			const eventId = await createAnnouncedEvent({
+				title: 'Westmead Children’s Hospital Visit',
+				start: { days: 12 },
+				end: { days: 12, hours: 3 },
+				guestsAllowed: true,
+				maxWranglers: 2,
+			});
+			await createRsvp(eventId, 'trooper2', { costumes: [TD] });
+			await createRsvp(eventId, 'wrangler', { role: 'wrangler' });
+			await loginAs(page, 'trooper1');
+			await signUpThroughWizard(page, eventId, {
+				costumes: [TK],
+				guests: [{ name: 'Jane Smith' }, { name: 'Sam Lee' }],
+			});
+
+			await loginToAdminCp(page);
+			await gotoEventsAdmin(page, `&action=rsvps&event_id=${eventId}`);
+			await ring(...(await page.getByText(/\(guest of trooper1\)/).all()));
+			await shot(page.locator('#content'), 'admins/invited-wranglers-rsvps', { crop: false });
 		} finally {
 			await restore();
 		}

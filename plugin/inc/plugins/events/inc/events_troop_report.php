@@ -181,7 +181,13 @@ function events_troop_report_draft(array $event)
 {
     $event_id = (int)$event['id'];
     $troopers = events_get_attendees($event_id, array('role' => 'trooper'));
-    $wranglers = events_get_attendees($event_id, array('role' => 'wrangler'));
+    // Invited wranglers are listed with the rest, by the name they were signed up under.
+    // events_get_guests() is kept out of events_get_attendees() so that the recount, which
+    // reads the attendees, never looks for one - a guest has no account to credit.
+    $wranglers = array_merge(
+        events_get_attendees($event_id, array('role' => 'wrangler')),
+        events_get_guests($event_id)
+    );
 
     $garrison_group = (int)events_get_setting('garrison_members_group');
     $legion_group = (int)events_get_setting('501st_members_group');
@@ -278,6 +284,14 @@ function events_troop_report_draft(array $event)
  */
 function events_troop_report_roster_line(array $attendee, $with_id = true)
 {
+    // An invited wrangler, with the member who invited them. The recount ignores everything
+    // from "guest of" to the end of the line (events_attendance_without_guest_hosts()), so
+    // naming the member here credits them with nothing.
+    if(!empty($attendee['is_guest']))
+    {
+        return events_escape_bbcode($attendee['display_name'] . ' - guest of ' . $attendee['host_name']);
+    }
+
     $parts = array();
 
     if(trim($attendee['preferred_name']) !== '')

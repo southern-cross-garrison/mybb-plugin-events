@@ -15,10 +15,15 @@ import {
 	fixtures,
 	getEventDays,
 	getUserField,
+	queryOne,
 	setUserField,
+	T,
+	uid,
 } from '../../tests/helpers/db';
 import { BORDER_REGION, createAnnouncedEvent, withBorderRegion } from './events';
 import { relativeToTestNow } from '../../tests/helpers/clock';
+import { runPhp } from '../../tests/helpers/container';
+import type { RowDataPacket } from 'mysql2/promise';
 import { withSettings } from '../../tests/helpers/settings';
 import { signUpThroughWizard } from '../../tests/helpers/rsvp';
 import { choice, ring, shot } from './annotate';
@@ -347,5 +352,146 @@ test.describe('members: troop reports', () => {
 
 		await page.goto('/usercp.php?action=events_troops');
 		await shot(page.locator('#events_troops_page'), 'members/my-troops');
+	});
+});
+
+test.describe('members: invited wranglers, arrival times and props', () => {
+	test('bring wranglers who are not on the forum', async ({ page }) => {
+		const restore = await withSettings({
+			events_guests_enabled: '1',
+			events_guests_max: '2',
+		});
+		try {
+			const eventId = await createAnnouncedEvent({
+				title: 'Westmead Children’s Hospital Visit',
+				start: { days: 12 },
+				end: { days: 12, hours: 3 },
+				guestsAllowed: true,
+			});
+
+			await loginAs(page, 'trooper1');
+			await page.goto(`/rsvp.php?id=${eventId}`);
+			await expect(page.locator('#rsvp_page')).toHaveAttribute('data-rsvp-step', 'attendance');
+			await page.locator('#signup_role_trooper').check();
+			await page.locator('#signup_bring_guests').check();
+			await page.locator('#guest_0_name').fill('Jane Smith');
+			await ring(page.locator('.signup_guests_section'));
+			await shot(page.locator('#rsvp_page'), 'members/invite-wranglers');
+
+			// Through costumes to the confirm step, which lists who you're bringing.
+			await page.locator('#rsvp_submit').click();
+			await expect(page.locator('#rsvp_page')).toHaveAttribute('data-rsvp-step', 'costumes');
+			await page.locator(`input.costume_checkbox[value="${TK}"]`).check();
+			await page.locator('#rsvp_submit').click();
+			await expect(page.locator('#rsvp_page')).toHaveAttribute('data-rsvp-step', 'confirm');
+			await ring(page.locator('#confirm_guests'));
+			await shot(page.locator('#rsvp_page'), 'members/confirm-guests');
+
+			// Signed up: the guest is on the event's list under the member's name.
+			await page.locator('#rsvp_submit').click();
+			await expect(page.locator('#rsvp_success_message')).toBeVisible();
+			await createRsvp(eventId, 'trooper2', { costumes: [TD] });
+			await createRsvp(eventId, 'wrangler', { role: 'wrangler' });
+			await page.goto(`/event.php?id=${eventId}`);
+			await ring(page.locator('#rsvp_list .rsvp_row_guest'));
+			await shot(page.locator('#rsvp_list'), 'members/who-is-attending-guests');
+		} finally {
+			await restore();
+		}
+	});
+
+	test('arrival time and props on the event page', async ({ page }) => {
+		const eventId = await createAnnouncedEvent({
+			title: 'Sydney Royal Easter Show',
+			start: { days: 10 },
+			arrival: '08:15:00',
+			end: { days: 10, hours: 6 },
+			propsAllowed: false,
+		});
+
+		await loginAs(page, 'trooper1');
+		await page.goto(`/event.php?id=${eventId}`);
+		await ring(page.locator('#event_arrival').locator('xpath=..'), page.locator('#event_props'));
+		await shot(page.locator('#event_page'), 'members/event-arrival-props');
+	});
+
+	test('an invited wrangler on the waitlist, and getting a place', async ({ page }) => {
+		const restore = await withSettings({ events_guests_enabled: '1', events_guests_max: '2' });
+		try {
+			const eventId = await createAnnouncedEvent({
+				title: 'Westmead Children’s Hospital Visit',
+				start: { days: 12 },
+				end: { days: 12, hours: 3 },
+				guestsAllowed: true,
+				maxWranglers: 1,
+			});
+			await createRsvp(eventId, 'wrangler', { role: 'wrangler' });
+
+			await loginAs(page, 'trooper1');
+			await signUpThroughWizard(page, eventId, { costumes: [TK], guests: [{ name: 'Jane Smith' }] });
+			await page.goto(`/event.php?id=${eventId}`);
+			await ring(page.locator('.waitlist_row[data-guest]'));
+			await shot(page.locator('#rsvp_list').locator('xpath=..'), 'members/guest-waitlisted');
+
+			// The wrangler with the place pulls out, and Jane gets it.
+			await loginAs(page, 'wrangler');
+			await page.goto(`/rsvp.php?id=${eventId}`);
+			await page.locator('#signup_role_none').check();
+			await page.locator('#rsvp_submit').click();
+			await page.locator('#rsvp_submit').click();
+			await expect(page.locator('#rsvp_success_message')).toBeVisible();
+
+			const pm = await queryOne<RowDataPacket>(
+				`SELECT pmid FROM ${T('privatemessages')} WHERE uid = ? AND subject LIKE 'Your guest has a place%' ORDER BY pmid DESC LIMIT 1`,
+				[uid('trooper1')]
+			);
+			await loginAs(page, 'trooper1');
+			await page.goto(`/private.php?action=read&pmid=${pm!.pmid}`);
+			await ring(page.getByText(/Your guest has a place/).first());
+			await shot(page.locator('body'), 'members/guest-place-pm', { minWidth: 900, minHeight: 420 });
+		} finally {
+			await restore();
+		}
+	});
+
+	test('an event that needs a WWCC asks for each invited wrangler’s', async ({ page }) => {
+		const restore = await withSettings({ events_guests_enabled: '1', events_guests_max: '2' });
+		try {
+			const eventId = await createAnnouncedEvent({
+				title: 'Bankstown Public School Visit',
+				start: { days: 12 },
+				end: { days: 12, hours: 3 },
+				guestsAllowed: true,
+				requiresWwcc: true,
+			});
+
+			await loginAs(page, 'trooper1');
+			await page.goto(`/rsvp.php?id=${eventId}`);
+			await page.locator('#signup_role_wrangler').check();
+			await page.locator('#signup_bring_guests').check();
+			await page.locator('#guest_0_name').fill('Jane Smith');
+			await ring(page.locator('#guest_0_wwcc'));
+			await shot(page.locator('#rsvp_page'), 'members/invite-wranglers-wwcc');
+		} finally {
+			await restore();
+		}
+	});
+
+	test('invited wranglers in the troop report draft', async ({ page }) => {
+		const eventId = await finishedEvent('Westmead Children’s Hospital Visit');
+		await createRsvp(eventId, 'trooper1', { costumes: [TK] });
+		await createRsvp(eventId, 'trooper2', { costumes: [TD] });
+		await createRsvp(eventId, 'wrangler', { role: 'wrangler' });
+		// Written straight in: signups to an event that has finished are closed.
+		await runPhp(`
+$db->insert_query('event_plugin_rsvp_guests', array(
+  'event_id' => ${eventId}, 'user_id' => ${uid('trooper1')}, 'name' => 'Jane Smith',
+  'wwcc' => '', 'status' => 'attending', 'claimed_at' => '${relativeToTestNow({ days: -4 })}',
+));
+`);
+
+		await loginAs(page, 'trooper1');
+		await page.goto(`/troop_report.php?id=${eventId}`);
+		await shot(page.locator('#troop_report_page'), 'members/troop-report-guests', { crop: false });
 	});
 });

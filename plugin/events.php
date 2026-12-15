@@ -105,11 +105,16 @@ $user_rsvps = array_keys($user_roles);
 // waiting on their troop report without a query per row - see events_needs_troop_report(),
 // which reads the column when it is there. Joined rather than sub-selected because
 // event_id is unique on that table, so there is exactly one row to find or none.
+//
+// Invited wranglers hold wrangler places of their own, so they are counted with them.
+$guest_count_sql = events_guest_tables_exist()
+    ? " + (SELECT COUNT(*) FROM " . TABLE_PREFIX . "event_plugin_rsvp_guests g WHERE g.event_id = e.id AND g.status = 'attending')"
+    : "";
 $query = $db->query("
     SELECT e.*,
            tr.posted_at AS report_posted_at,
            (SELECT COUNT(*) FROM " . TABLE_PREFIX . "event_plugin_rsvps r WHERE r.event_id = e.id AND r.role = 'trooper' AND r.status = 'attending') AS rsvp_count,
-           (SELECT COUNT(*) FROM " . TABLE_PREFIX . "event_plugin_rsvps r WHERE r.event_id = e.id AND r.role = 'wrangler' AND r.status = 'attending') AS wrangler_count,
+           (SELECT COUNT(*) FROM " . TABLE_PREFIX . "event_plugin_rsvps r WHERE r.event_id = e.id AND r.role = 'wrangler' AND r.status = 'attending')" . $guest_count_sql . " AS wrangler_count,
            (SELECT COUNT(*) FROM " . TABLE_PREFIX . "event_plugin_rsvps r WHERE r.event_id = e.id AND r.role = 'attendee' AND r.status = 'attending') AS attendee_count
     FROM " . TABLE_PREFIX . "event_plugin_events e
     LEFT JOIN " . TABLE_PREFIX . "event_plugin_troop_reports tr ON tr.event_id = e.id

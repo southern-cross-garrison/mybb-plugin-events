@@ -1520,6 +1520,52 @@ a.event_action:hover {
 	margin: 2px 0;
 }
 
+/* Invited wranglers: the same disclosure as the per-day grid, in a wrapper of its own so
+   its checkbox and panel are siblings whatever comes before them. */
+.signup_guests_section {
+	margin: 14px 0 0;
+}
+.signup_bring_guests {
+	width: 15px;
+	height: 15px;
+	margin: 0;
+	vertical-align: -2px;
+	accent-color: var(--events-wrangle, #c77700);
+}
+.signup_bring_guests_label {
+	margin-left: 8px;
+	font-weight: 600;
+	cursor: pointer;
+}
+.signup_bring_guests:not(:checked) ~ .signup_guests {
+	display: none;
+}
+.signup_guests {
+	margin: 12px 0 0;
+	padding: 14px;
+	border: 1px solid #dedede;
+	border-radius: 4px;
+	background: #fafafa;
+}
+.signup_guest {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px 16px;
+	margin: 0 0 8px;
+}
+.signup_guest:last-child {
+	margin-bottom: 0;
+}
+.signup_guest .events_field {
+	flex: 1 1 14em;
+	margin: 0;
+}
+
+/* A guest on the signup list is named by the member who invited them. */
+.rsvp_guest_of {
+	font-style: italic;
+}
+
 /* ---------------------------------------------------------------------------
  * Calendar view
  * ------------------------------------------------------------------------ */

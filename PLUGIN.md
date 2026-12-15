@@ -10,6 +10,8 @@ A comprehensive event management plugin for MyBB 1.8 that replaces thread-based 
 - **Signup System**: One "Sign Up to Attend" flow with prerequisite validation
 - **Per-day Roles**: Troop some days and wrangle others in a single signup
 - **Wrangler Signups**: Non-costumed helpers can sign up without being full members
+- **Invited Wranglers**: Garrison members can bring wranglers who have no forum account,
+  when the board and the event allow it. Each takes a wrangler place of their own
 - **Social Events**: A plain signup sheet for events that are not troops - one list of
   attendees, no costumes or contact details asked for, and no troop report
 - **Maximums and a Waitlist**: Cap how many troopers and wranglers an event takes; once
@@ -217,6 +219,9 @@ Either way the details are:
   the field existed allow them. An event that turns them away says so on the event page,
   in the announcement thread and in its calendar entry, and one that allows them says
   nothing
+- Invited wranglers - whether members can bring wranglers who have no forum account. A
+  troop only, and offered only while the board has the feature on. A new event starts
+  with the board's default. See [Invited Wranglers](#invited-wranglers)
 - GEC assignment - see below
 - Event days - the hours the event runs on each of its days, and when to arrive on each.
   The rows follow the start and end dates rather than being typed, and a single-day event
@@ -610,6 +615,46 @@ contact details, so a point of contact whose trooper doesn't show can ring down 
 Waitlisted members are never on the troop report, can't write one, aren't sent its reminders,
 and don't get calendar entries for the days they are waiting for.
 
+### Invited Wranglers
+
+Members sometimes bring friends along to help, and those friends have no forum account.
+With the feature on, a member of the **Garrison Members Group** can name them when they
+sign up, on any troop that allows it. It is set up in **Event Management -> Settings**:
+
+- **Members Can Invite Additional Wranglers** - off by default. Turning it on needs a
+  Garrison Members Group, since only that group can invite.
+- **Invited Wranglers per Member** - how many each member can bring to one event, 1 to 20.
+- **On for New Events** - whether a new event starts with its **Invited Wranglers** box
+  ticked. Each event can change it.
+
+On the attendance step, a member who can invite ticks **I am bringing wranglers who are
+not on the forum** and types a name for each. Only a name is asked for. On an event that
+requires a WWCC, each invited wrangler needs their own number as well. The attendance
+sheet shows the inviting member's mobile and emergency contact on the wrangler's row,
+with **Guest of** and the member's username where a username would be.
+
+- **Places.** Each invited wrangler takes a wrangler place and counts towards Maximum
+  Wranglers. They queue like anybody else, in the order they were added, so one can be
+  waitlisted while the member who brought them has a place, or the other way round. The
+  inviting member is PM'd when one of theirs moves.
+- **Days.** On an event of several days they come on the member's days, whatever role the
+  member takes on each.
+- **They go with the member.** Withdrawing, being removed by a coordinator, being
+  excluded, losing every day to a day change and being deleted all take the member's
+  invited wranglers with them. A member changes or removes theirs by updating their
+  signup. Renaming one keeps their place.
+- **The settings govern new invitations only.** Turning the feature off for the board or
+  the event, lowering the number allowed, or the member leaving the group stops new
+  invitations, but anybody already signed up stays.
+- **No troop credit.** Invited wranglers are listed under Wranglers in the troop report
+  draft as `Jane Smith - guest of trooper1`. They are never counted on My Troops or in
+  Reports, and the line gives the member who brought them nothing extra - see
+  [Troop Attendance](#troop-attendance).
+
+Social events never take them, and neither does another board's event shown here through
+Garrison Connect. They are not sent to boards with full signups, so a connected board's
+copy of an event lists only the members.
+
 ### Printing
 
 Every page the plugin renders is built to come off a printer as a document rather than as a
@@ -693,9 +738,24 @@ GECs can manage events and RSVPs directly from the event page (no Admin CP acces
 
 Posting a troop report records who was there: every member signed up to the event
 (attending or waitlisted) whom the report names is counted once for that event, in the
-role they signed up for, with the costumes their signup listed. The report is the record.
-Take somebody who didn't come out of the draft, or add somebody who came off the waitlist
-on the day, and the count follows it.
+role of the section that names them, with the costumes their signup listed. The report is
+the record. Take somebody who didn't come out of the draft, add somebody who came off the
+waitlist on the day, or move somebody who signed up to troop but wrangled into the
+Wranglers list, and the count follows it.
+
+The draft's lists sit under headings - **Garrison Troopers:**, **Wranglers:** and so on -
+and a heading whose name contains "trooper" credits trooping to everybody listed under it,
+and one containing "wrangler" credits wrangling. Everything else in the report, the
+location and the mission write-up included, credits nobody, so thanking somebody in the
+write-up does not count them. A heading is a line of its own: a bold `Name:`, as the draft
+writes them, or a plain `Name:` with nothing after it. Wrangling is credited to a member
+who signed up to wrangle, or to one who signed up to troop and isn't credited with
+trooping - they wrangled on the day instead - but never on top of a trooping credit to a
+member who didn't sign up to wrangle. Everything from "guest of" to the end of a line is
+ignored, so a member named only as a guest's host - their guest came, they didn't - is
+credited with nothing. A member signed up
+in both roles and listed in both sections is credited with both. A report with no such headings at all - one written before they
+existed - is read the old way, in the role each member signed up for.
 
 A member is named when the report has:
 
@@ -1095,6 +1155,11 @@ All tables use the `mybb_event_plugin_` prefix:
   day's waitlist. A signup's own `status` is attending if any of its days is; on an event
   with no days, it has no claims and the row's status is the whole answer
 - `event_plugin_rsvp_costumes` - Costumes per RSVP
+- `event_plugin_rsvp_guests` - Invited wranglers: one row each, naming the member who
+  invited them (always a member of this board), their name, their own WWCC and, on an
+  event with no days, their place's `status` and `claimed_at`
+- `event_plugin_rsvp_guest_days` - An invited wrangler's claim on each day, like
+  `rsvp_days`
 - `event_plugin_troop_reports` - Troop report tracking
 - `event_plugin_attendance` - Who a posted troop report counts: one row per event,
   member and role. The event's date and region are read from the event rather than
