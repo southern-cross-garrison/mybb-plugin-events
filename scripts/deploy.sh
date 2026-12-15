@@ -26,5 +26,9 @@ deploy_to "$FORUM_DIR"
 # them, so every board a test links together runs the same plugin.
 for board in $CONNECT_BOARDS; do
     dir="$(connect_forum_dir "$board")"
-    [ -f "$dir/inc/config.php" ] && deploy_to "$dir"
+    # An if, not `[ -f ] && deploy_to`: without the boards, that leaves the loop - and so
+    # the script - exiting 1, and bootstrap.sh stops silently on a fresh checkout.
+    if [ -f "$dir/inc/config.php" ]; then
+        deploy_to "$dir"
+    fi
 done
