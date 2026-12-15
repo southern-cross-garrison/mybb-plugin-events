@@ -273,6 +273,67 @@ function events_datetime_field($name, $id, $value, array $options = array())
 }
 
 /**
+ * The arrival time box: a time on the start date, beside the start it may not be later
+ * than. Blank is arriving at the start. Rendered here for the same reason the date boxes
+ * are, so both forms post it under the same name.
+ *
+ * @param string $id
+ * @param string $value 'H:i', 'H:i:s' or empty
+ * @param array $options input_class, described
+ * @return string
+ */
+function events_arrival_field($id, $value, array $options = array())
+{
+    $input_class = isset($options['input_class']) ? $options['input_class'] : 'events_input';
+    $described = !empty($options['described']) ? ' aria-describedby="hint_' . $id . '"' : '';
+
+    return '<input type="time" class="' . $input_class . ' events_time_input" name="arrival_time"'
+         . ' id="' . $id . '" value="' . htmlspecialchars_uni(events_arrival_time_value($value)) . '"'
+         . ' aria-label="Arrival time"' . $described . ' />';
+}
+
+/**
+ * An arrival time as its box shows it: whole minutes, like every other time box, or
+ * blank. Anything that is not a time - a stored NULL, or a mistyped value handed back
+ * after an error - is passed through as typed, so the member sees what they entered.
+ *
+ * @param mixed $value
+ * @return string
+ */
+function events_arrival_time_value($value)
+{
+    $value = trim((string)$value);
+    $time = $value === '' ? false : events_parse_day_time($value);
+
+    return $time === false ? $value : substr($time, 0, 5);
+}
+
+/**
+ * An arrival time as it is stored, or null for none.
+ *
+ * Every write goes through here, not only the forms': a Connect copy, the demo seed and
+ * the tests build their input by hand and are not validated, so this is what keeps an
+ * arrival later than its start out of the database. One that is not a time, or is later,
+ * is dropped rather than stored, which reads as arriving at the start.
+ *
+ * @param mixed $arrival As posted: 'H:i', 'H:i:s' or empty
+ * @param string $start_time The start it goes with, 'H:i:s'
+ * @return string|null 'H:i:s'
+ */
+function events_arrival_time_to_store($arrival, $start_time)
+{
+    $arrival = trim((string)$arrival);
+    $time = $arrival === '' ? false : events_parse_day_time($arrival);
+
+    if($time === false || $time > $start_time)
+    {
+        return null;
+    }
+
+    return $time;
+}
+
+/**
  * Split a stored date and time into the two boxes that render it.
  *
  * A bare 'Y-m-d' is a posted date whose time was left blank, and it comes back with the
@@ -675,9 +736,11 @@ function events_event_form_values(array $event = array())
             'address'       => '',
             'external_signup_url' => '',
             'start_date'    => '',
+            'arrival_time'  => '',
             'end_date'      => '',
             'signup_cutoff' => '',
             'requires_wwcc' => 0,
+            'props_allowed' => 1,
             'gec_user_id'   => (int)$mybb->user['uid'],
             'poc_user_id'   => 0,
             'max_troopers'  => '',
@@ -695,9 +758,10 @@ function events_event_form_values(array $event = array())
     foreach(events_get_event_days($event_id) as $day)
     {
         $days[] = array(
-            'date'       => $day['date'],
-            'start_time' => $day['start_time'],
-            'end_time'   => $day['end_time'],
+            'date'         => $day['date'],
+            'arrival_time' => events_arrival_time_value(isset($day['arrival_time']) ? $day['arrival_time'] : ''),
+            'start_time'   => $day['start_time'],
+            'end_time'     => $day['end_time'],
         );
     }
 
@@ -721,9 +785,13 @@ function events_event_form_values(array $event = array())
         // Likewise, for a board that has not run the upgrade adding it.
         'external_signup_url' => isset($event['external_signup_url']) ? (string)$event['external_signup_url'] : '',
         'start_date'    => $event['start_date'],
+        // Read defensively for the same reason as the address above.
+        'arrival_time'  => events_arrival_time_value(isset($event['arrival_time']) ? $event['arrival_time'] : ''),
         'end_date'      => $event['end_date'],
         'signup_cutoff' => $cutoff,
         'requires_wwcc' => (int)$event['requires_wwcc'],
+        // Read defensively for the same reason as the address above.
+        'props_allowed' => isset($event['props_allowed']) ? (int)$event['props_allowed'] : 1,
         'gec_user_id'   => (int)$event['gec_user_id'],
         // Read defensively for the same reason as the address above.
         'poc_user_id'   => isset($event['poc_user_id']) ? (int)$event['poc_user_id'] : 0,
@@ -867,9 +935,10 @@ function events_event_form_input()
         }
 
         $days[] = array(
-            'date'       => $date,
-            'start_time' => isset($day['start_time']) ? trim((string)$day['start_time']) : '',
-            'end_time'   => isset($day['end_time']) ? trim((string)$day['end_time']) : '',
+            'date'         => $date,
+            'arrival_time' => isset($day['arrival_time']) ? trim((string)$day['arrival_time']) : '',
+            'start_time'   => isset($day['start_time']) ? trim((string)$day['start_time']) : '',
+            'end_time'     => isset($day['end_time']) ? trim((string)$day['end_time']) : '',
         );
     }
 
@@ -882,9 +951,11 @@ function events_event_form_input()
         'address'       => trim($mybb->get_input('address')),
         'external_signup_url' => trim($mybb->get_input('external_signup_url')),
         'start_date'    => events_posted_datetime('start_date'),
+        'arrival_time'  => trim($mybb->get_input('arrival_time')),
         'end_date'      => events_posted_datetime('end_date'),
         'signup_cutoff' => events_posted_datetime('signup_cutoff'),
         'requires_wwcc' => $mybb->get_input('requires_wwcc', MyBB::INPUT_INT) ? 1 : 0,
+        'props_allowed' => $mybb->get_input('props_allowed', MyBB::INPUT_INT) ? 1 : 0,
         'gec_user_id'   => $mybb->get_input('gec_user_id', MyBB::INPUT_INT),
         'poc_user_id'   => $mybb->get_input('poc_user_id', MyBB::INPUT_INT),
         'max_troopers'  => trim($mybb->get_input('max_troopers')),
@@ -968,6 +1039,23 @@ function events_validate_event_input(array $input, array $event = array())
     if(isset($stamps['start_date'], $stamps['end_date']) && $stamps['end_date'] <= $stamps['start_date'])
     {
         $errors[] = "The end must be later than the start.";
+    }
+
+    // Blank, the start itself, or earlier - never later, which would have members turning
+    // up after the troop had begun. It is a time on the start date, so it is compared with
+    // the start's time of day.
+    $arrival = isset($input['arrival_time']) ? trim((string)$input['arrival_time']) : '';
+    if($arrival !== '')
+    {
+        $arrival_time = events_parse_day_time($arrival);
+        if($arrival_time === false)
+        {
+            $errors[] = "The arrival time '" . $arrival . "' is not a valid time (HH:MM).";
+        }
+        elseif(isset($stamps['start_date']) && $arrival_time > events_date('H:i:s', $stamps['start_date']))
+        {
+            $errors[] = "The arrival time cannot be later than the start.";
+        }
     }
 
     if($input['signup_cutoff'] !== '')
@@ -1094,7 +1182,8 @@ function events_validate_event_input(array $input, array $event = array())
         // An unparseable time would otherwise reach a TIME column and fail as a SQL error
         // rather than as something the form could explain.
         $valid = true;
-        foreach(array('start_time' => 'start time', 'end_time' => 'end time') as $field => $label)
+        $day += array('arrival_time' => '');
+        foreach(array('arrival_time' => 'arrival time', 'start_time' => 'start time', 'end_time' => 'end time') as $field => $label)
         {
             if($day[$field] !== '' && events_parse_day_time($day[$field]) === false)
             {
@@ -1114,22 +1203,40 @@ function events_validate_event_input(array $input, array $event = array())
         {
             $errors[] = "The start and end times for " . $day['date'] . " are the same.";
         }
+        // A blank start box is midnight, which nothing on the same date comes before.
+        elseif($valid && $day['arrival_time'] !== ''
+            && events_parse_day_time($day['arrival_time']) > events_day_time($day, 'start_time'))
+        {
+            $errors[] = $day['start_time'] === ''
+                ? "The arrival time for " . $day['date'] . " needs a start time as well."
+                : "The arrival time for " . $day['date'] . " cannot be later than its start time.";
+        }
         elseif($valid)
         {
-            $hours[$day['date']] = array(events_day_time($day, 'start_time'), events_day_time($day, 'end_time'));
+            // The third is when the day begins for the members on it: its arrival, if that
+            // is earlier than the start.
+            $begins = events_arrival_time_to_store($day['arrival_time'], events_day_time($day, 'start_time'));
+            $hours[$day['date']] = array(
+                events_day_time($day, 'start_time'),
+                events_day_time($day, 'end_time'),
+                $begins !== null ? $begins : events_day_time($day, 'start_time'),
+            );
         }
     }
 
     // A night running past midnight must be over before the next day begins, or the two
     // rows claim the same hours and a member signed up for both is booked twice at once.
-    // A blank start box is midnight, so the next day has to be given its hours.
+    // A blank start box is midnight, so the next day has to be given its hours. The next
+    // day begins when its members arrive, which is no later than its start.
     foreach($hours as $date => $times)
     {
         $next = events_date('Y-m-d', events_strtotime($date . ' +1 day'));
-        if($times[1] < $times[0] && isset($hours[$next]) && $times[1] > $hours[$next][0])
+        if($times[1] < $times[0] && isset($hours[$next]) && $times[1] > $hours[$next][2])
         {
             $errors[] = "The hours for " . $date . " run past midnight into " . $next
-                . ", which starts at " . substr($hours[$next][0], 0, 5) . ".";
+                . ($hours[$next][2] < $hours[$next][0]
+                    ? ", which members arrive for at " . substr($hours[$next][2], 0, 5) . "."
+                    : ", which starts at " . substr($hours[$next][2], 0, 5) . ".");
         }
     }
 
@@ -1216,6 +1323,7 @@ function events_save_event_days($event_id, array $days)
             'start_time' => $db->escape_string(events_day_time($day, 'start_time')),
             'end_time'   => $db->escape_string(events_day_time($day, 'end_time')),
         );
+        $arrival = events_arrival_time_to_store(isset($day['arrival_time']) ? $day['arrival_time'] : '', events_day_time($day, 'start_time'));
 
         // The grid never posts a date twice, but a hand-built POST could; the first wins.
         if(isset($kept[$date]))
@@ -1234,6 +1342,11 @@ function events_save_event_days($event_id, array $days)
             $row['date'] = $db->escape_string($date);
             $kept[$date] = (int)$db->insert_query("event_plugin_event_days", $row);
         }
+
+        // Its own statement, because "none" is NULL, which update_query() cannot write.
+        $db->write_query("UPDATE " . TABLE_PREFIX . "event_plugin_event_days
+            SET arrival_time = " . ($arrival === null ? "NULL" : "'" . $db->escape_string($arrival) . "'") . "
+            WHERE id = " . $kept[$date]);
     }
 
     $removed = array_values(array_diff($existing, $kept));
@@ -1822,6 +1935,9 @@ function events_save_event($event_id, array $input, $user_id, &$thread_error = n
         'start_date'    => $db->escape_string(events_date('Y-m-d H:i:s', events_strtotime($input['start_date']))),
         'end_date'      => $db->escape_string(events_date('Y-m-d H:i:s', events_strtotime($input['end_date']))),
         'requires_wwcc' => $input['requires_wwcc'] ? 1 : 0,
+        // Absent from input built by hand before the field existed: a new event takes the
+        // column's default, which allows them, and an edited one keeps what it had.
+        'props_allowed' => !empty($input['props_allowed']) ? 1 : 0,
         'gec_user_id'   => (int)$input['gec_user_id'],
         'poc_user_id'   => (int)$input['poc_user_id'],
         'max_troopers'  => $caps['trooper'],
@@ -1852,6 +1968,11 @@ function events_save_event($event_id, array $input, $user_id, &$thread_error = n
         unset($data['requires_wwcc']);
     }
 
+    if(!isset($input['props_allowed']))
+    {
+        unset($data['props_allowed']);
+    }
+
     if($input['signup_cutoff'] !== '')
     {
         $data['signup_cutoff'] = $db->escape_string(events_date('Y-m-d H:i:s', events_strtotime($input['signup_cutoff'])));
@@ -1859,6 +1980,20 @@ function events_save_event($event_id, array $input, $user_id, &$thread_error = n
     else
     {
         $nullable[] = 'signup_cutoff';
+    }
+
+    // Absent from input built by hand before the field existed, which is none at all.
+    $arrival = events_arrival_time_to_store(
+        isset($input['arrival_time']) ? $input['arrival_time'] : '',
+        events_date('H:i:s', events_strtotime($input['start_date']))
+    );
+    if($arrival !== null)
+    {
+        $data['arrival_time'] = $db->escape_string($arrival);
+    }
+    else
+    {
+        $nullable[] = 'arrival_time';
     }
 
     // Read before anything is written: the days are reconciled further down, which deletes
@@ -1998,19 +2133,21 @@ function events_event_log_state($event_id)
         'address'       => 'Address',
         'external_signup_url' => 'Signup Sheet',
         'start_date'    => 'Start Date',
+        'arrival_time'  => 'Arrival Time',
         'end_date'      => 'End Date',
         'signup_cutoff' => 'Signup Cutoff',
         'max_troopers'  => 'Maximum Troopers',
         'max_wranglers' => 'Maximum Wranglers',
         'max_attendees' => 'Maximum Attendees',
         'requires_wwcc' => 'Requires ' . events_wwcc_name(),
+        'props_allowed' => 'Props Allowed',
         'gec_user_id'   => 'Coordinator',
         'poc_user_id'   => 'Point of Contact',
     );
 
     // Read defensively: a board that has not run the upgrade adding the type has neither
     // column, and every one of its events is a troop with no attendee maximum.
-    $event += array('event_type' => 'troop', 'max_attendees' => 0, 'external_signup_url' => '');
+    $event += array('event_type' => 'troop', 'max_attendees' => 0, 'external_signup_url' => '', 'arrival_time' => '', 'props_allowed' => 1);
 
     $state = array();
     foreach($columns as $column => $label)
@@ -2019,10 +2156,11 @@ function events_event_log_state($event_id)
     }
 
     $days = array();
-    $query = $db->simple_select("event_plugin_event_days", "date, start_time, end_time", "event_id = " . $event_id, array('order_by' => 'date'));
+    $query = $db->simple_select("event_plugin_event_days", "*", "event_id = " . $event_id, array('order_by' => 'date'));
     while($day = $db->fetch_array($query))
     {
-        $days[] = $day['date'] . ' ' . $day['start_time'] . '-' . $day['end_time'];
+        $days[] = $day['date'] . ' ' . (!empty($day['arrival_time']) ? $day['arrival_time'] . '/' : '')
+            . $day['start_time'] . '-' . $day['end_time'];
     }
     $state['Event Days'] = implode(', ', $days);
 
@@ -2216,12 +2354,12 @@ function events_event_day_span($start_date, $end_date)
  * Times already entered are matched to the new grid by date, so correcting an end date
  * keeps the hours set for the days that survive the change.
  *
- * The grid carries the ids of the two date boxes rather than looking for well-known ones:
- * the Admin CP and the front end name their fields differently, and the script below is
- * the same script on both.
+ * The grid carries the ids of the two date boxes and the arrival box rather than looking
+ * for well-known ones: the Admin CP and the front end name their fields differently, and
+ * the script below is the same script on both.
  *
  * @param array $values From events_event_form_values() or events_event_form_input()
- * @param array $options container_id, start_input, end_input, id_prefix, input_class
+ * @param array $options container_id, start_input, end_input, arrival_input, id_prefix, input_class
  * @return array ('html' => string, 'rows' => int) - no rows means the caller should hide
  *               its Event Days section, which the script does too once dates are typed
  */
@@ -2236,21 +2374,28 @@ function events_event_days_grid(array $values, array $options)
     $times = array();
     foreach($values['days'] as $day)
     {
-        $times[$day['date']] = array($day['start_time'], $day['end_time']);
+        $times[$day['date']] = array(
+            $day['start_time'],
+            $day['end_time'],
+            isset($day['arrival_time']) ? $day['arrival_time'] : '',
+        );
     }
 
     $dates = events_event_day_span($values['start_date'], $values['end_date']);
     $default = events_event_day_default_times($values['start_date'], $values['end_date']);
+    // A day's arrival starts out as the event's, alongside the hours it starts out with.
+    $default[] = $default[0] !== '' && isset($values['arrival_time']) ? $values['arrival_time'] : '';
 
     $html = '<div id="' . $container_id . '" class="events_day_grid" data-events-day-grid="1"'
           . ' data-events-day-start="' . htmlspecialchars_uni($options['start_input']) . '"'
           . ' data-events-day-end="' . htmlspecialchars_uni($options['end_input']) . '"'
+          . ' data-events-day-arrival="' . htmlspecialchars_uni(isset($options['arrival_input']) ? $options['arrival_input'] : '') . '"'
           . ' data-events-day-max="' . EVENTS_MAX_EVENT_DAYS . '">';
 
     // The script clones this rather than building markup of its own, so there is one
     // description of a day row and the rows it adds match the ones PHP drew.
     $html .= '<template data-events-day-template="1">'
-           . events_event_day_row('__INDEX__', '__DATE__', '__LABEL__', '', '', $id_prefix, $input_class)
+           . events_event_day_row('__INDEX__', '__DATE__', '__LABEL__', '', '', '', $id_prefix, $input_class)
            . '</template>';
 
     foreach($dates as $index => $date)
@@ -2260,6 +2405,7 @@ function events_event_days_grid(array $values, array $options)
             $index,
             $date,
             events_date('D j M Y', events_strtotime($date)),
+            $time[2],
             $time[0],
             $time[1],
             $id_prefix,
@@ -2301,7 +2447,7 @@ function events_event_day_default_times($start_date, $end_date)
  *
  * @return string
  */
-function events_event_day_row($index, $date, $label, $start_time, $end_time, $id_prefix, $input_class)
+function events_event_day_row($index, $date, $label, $arrival_time, $start_time, $end_time, $id_prefix, $input_class)
 {
     // Whole minutes, because that is all a time input shows or posts. The stored value is
     // H:i:s, and handing the box seconds it will drop makes it disagree with what was saved.
@@ -2312,18 +2458,21 @@ function events_event_day_row($index, $date, $label, $start_time, $end_time, $id
         return $time === false ? '' : substr($time, 0, 5);
     };
 
-    $cell = function($name, $id, $value, $label) use ($input_class, $time_value)
+    // data-events-day-time is how the script finds each box, rather than by its position.
+    $cell = function($field, $suffix, $value, $label) use ($index, $id_prefix, $input_class, $time_value)
     {
         return '<label class="events_day_cell"><span class="events_day_cell_label">' . $label . '</span>'
-             . '<input type="time" class="' . $input_class . ' events_time_input" name="' . $name . '"'
-             . ' id="' . $id . '" value="' . htmlspecialchars_uni($time_value($value)) . '" /></label>';
+             . '<input type="time" class="' . $input_class . ' events_time_input" name="event_days[' . $index . '][' . $field . ']"'
+             . ' id="' . $id_prefix . $index . '_' . $suffix . '" data-events-day-time="' . $suffix . '"'
+             . ' value="' . htmlspecialchars_uni($time_value($value)) . '" /></label>';
     };
 
     return '<div class="events_day_row" data-events-day-date="' . htmlspecialchars_uni((string)$date) . '">'
          . '<span class="events_day_date">' . htmlspecialchars_uni((string)$label) . '</span>'
          . '<input type="hidden" name="event_days[' . $index . '][date]" value="' . htmlspecialchars_uni((string)$date) . '" />'
-         . $cell("event_days[{$index}][start_time]", "{$id_prefix}{$index}_start", $start_time, 'Starts')
-         . $cell("event_days[{$index}][end_time]", "{$id_prefix}{$index}_end", $end_time, 'Ends')
+         . $cell('arrival_time', 'arrival', $arrival_time, 'Arrive')
+         . $cell('start_time', 'start', $start_time, 'Starts')
+         . $cell('end_time', 'end', $end_time, 'Ends')
          . '</div>';
 }
 
@@ -2358,6 +2507,11 @@ function events_event_days_script()
 	// decide whether an event that crosses midnight is one night or two days.
 	var startTimeInput = startInput ? document.getElementById(startInput.id + '_time') : null;
 	var endTimeInput = endInput ? document.getElementById(endInput.id + '_time') : null;
+	// The event's arrival box, which each day's arrival starts out as.
+	var arrivalInput = grid.getAttribute('data-events-day-arrival')
+		? document.getElementById(grid.getAttribute('data-events-day-arrival')) : null;
+	// A row's time boxes, in the order defaults() and kept[] hold their values.
+	var ROLES = ['start', 'end', 'arrival'];
 
 	// 'content' in template is the feature test for <template> itself; without it the
 	// server-rendered grid is left exactly as it is.
@@ -2405,16 +2559,22 @@ function events_event_days_script()
 		return grid.querySelectorAll('[data-events-day-date]');
 	}
 
+	// Found by role rather than by position (see events_event_day_row()).
 	function times(row) {
-		return row.querySelectorAll('input[type="time"]');
+		var cells = [];
+		for(var r = 0; r < ROLES.length; r++) {
+			cells.push(row.querySelector('[data-events-day-time="' + ROLES[r] + '"]'));
+		}
+		return cells;
 	}
 
-	// The hours a new row starts with, by events_event_day_default_times()'s rule: the
-	// event's own start and end times, or nothing when the two are the same.
+	// The hours a new row starts with, by events_event_days_grid()'s rule: the event's own
+	// start, end and arrival times, or nothing when the start and end are the same.
 	function defaults() {
 		var start = startTimeInput ? startTimeInput.value : '';
 		var end = endTimeInput ? endTimeInput.value : '';
-		return start === end ? ['', ''] : [start, end];
+		var arrival = arrivalInput ? arrivalInput.value : '';
+		return start === end ? ['', '', ''] : [start, end, arrival];
 	}
 
 	// The defaults the rows were last given. A cell still holding its row's default has not
@@ -2428,7 +2588,7 @@ function events_event_days_script()
 		var existing = rows();
 		for(var i = 0; i < existing.length; i++) {
 			var cells = times(existing[i]);
-			for(var c = 0; c < 2; c++) {
+			for(var c = 0; c < ROLES.length; c++) {
 				if(cells[c] && cells[c].value === given[c]) { cells[c].value = next[c]; }
 			}
 		}
@@ -2479,10 +2639,11 @@ function events_event_days_script()
 		var kept = {};
 		for(i = 0; i < existing.length; i++) {
 			var inputs = times(existing[i]);
-			kept[existing[i].getAttribute('data-events-day-date')] = [
-				inputs[0] ? inputs[0].value : '',
-				inputs[1] ? inputs[1].value : ''
-			];
+			var values = [];
+			for(var k = 0; k < ROLES.length; k++) {
+				values.push(inputs[k] ? inputs[k].value : '');
+			}
+			kept[existing[i].getAttribute('data-events-day-date')] = values;
 			existing[i].parentNode.removeChild(existing[i]);
 		}
 
@@ -2498,8 +2659,9 @@ function events_event_days_script()
 			var row = holder.firstElementChild;
 			var hours = kept[date] || given;
 			var cells = times(row);
-			if(cells[0]) { cells[0].value = hours[0]; }
-			if(cells[1]) { cells[1].value = hours[1]; }
+			for(var h = 0; h < ROLES.length; h++) {
+				if(cells[h]) { cells[h].value = hours[h]; }
+			}
 
 			grid.appendChild(row);
 		}
@@ -2524,7 +2686,7 @@ function events_event_days_script()
 	// date box is still half typed leaves the grid alone rather than clearing it. The rows
 	// still on the event's hours are moved first, so any row the change adds agrees with them.
 	function onTime() { follow(); render(false); }
-	var timeInputs = [startTimeInput, endTimeInput];
+	var timeInputs = [startTimeInput, endTimeInput, arrivalInput];
 	for(var t = 0; t < timeInputs.length; t++) {
 		if(timeInputs[t]) {
 			timeInputs[t].addEventListener('input', onTime);

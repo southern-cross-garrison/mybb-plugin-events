@@ -297,6 +297,14 @@ function events_connect_clean_snapshot($event)
         return is_string($value) && preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $value) ? $value : '';
     };
 
+    // A time of day, or '' - which for an arrival is none, sent by a board without them.
+    // Whether it is later than its start is events_save_event()'s to settle.
+    $time = function($day, $key)
+    {
+        return isset($day[$key]) && is_string($day[$key]) && events_parse_day_time($day[$key]) !== false
+            ? events_parse_day_time($day[$key]) : '';
+    };
+
     $clean = array(
         'id'            => isset($event['id']) ? (int)$event['id'] : 0,
         'revision'      => isset($event['revision']) ? (int)$event['revision'] : 0,
@@ -308,6 +316,7 @@ function events_connect_clean_snapshot($event)
         'region'        => isset($event['region']) ? events_connect_clean_text($event['region'], 64) : '',
         'address'       => isset($event['address']) ? events_connect_clean_text($event['address'], 255) : '',
         'start_date'    => isset($event['start_date']) ? $datetime($event['start_date']) : '',
+        'arrival_time'  => $time($event, 'arrival_time'),
         'end_date'      => isset($event['end_date']) ? $datetime($event['end_date']) : '',
         'signup_cutoff' => isset($event['signup_cutoff']) ? $datetime($event['signup_cutoff']) : '',
         'timezone'      => isset($event['timezone']) && is_string($event['timezone']) ? events_valid_timezone_name($event['timezone']) : EVENTS_DEFAULT_TIMEZONE,
@@ -315,6 +324,8 @@ function events_connect_clean_snapshot($event)
         'max_wranglers' => isset($event['max_wranglers']) ? max(0, min(9999, (int)$event['max_wranglers'])) : 0,
         'max_attendees' => isset($event['max_attendees']) ? max(0, min(9999, (int)$event['max_attendees'])) : 0,
         'requires_wwcc' => !empty($event['requires_wwcc']),
+        // A board without the field sends no key, and saying nothing allows them.
+        'props_allowed' => !isset($event['props_allowed']) || !empty($event['props_allowed']),
         'url'           => isset($event['url']) && is_string($event['url']) && events_valid_signup_url($event['url']) ? $event['url'] : '',
         'days'          => array(),
     );
@@ -336,6 +347,7 @@ function events_connect_clean_snapshot($event)
         $clean['days'][] = array(
             'id'         => (int)$day['id'],
             'date'       => $day['date'],
+            'arrival_time' => $time($day, 'arrival_time'),
             'start_time' => isset($day['start_time']) && events_parse_day_time($day['start_time']) !== false ? events_parse_day_time($day['start_time']) : '',
             'end_time'   => isset($day['end_time']) && events_parse_day_time($day['end_time']) !== false ? events_parse_day_time($day['end_time']) : '',
         );
@@ -403,7 +415,13 @@ function events_connect_apply_mirror(array $peer, array $mirror)
     $days = array();
     foreach($snapshot['days'] as $day)
     {
-        $days[] = array('date' => $day['date'], 'start_time' => $day['start_time'], 'end_time' => $day['end_time']);
+        $days[] = array(
+            'date'         => $day['date'],
+            // A snapshot stored before arrival times were sent has no key.
+            'arrival_time' => isset($day['arrival_time']) ? $day['arrival_time'] : '',
+            'start_time'   => $day['start_time'],
+            'end_time'     => $day['end_time'],
+        );
     }
 
     $input = array(
@@ -414,9 +432,12 @@ function events_connect_apply_mirror(array $peer, array $mirror)
         'region'              => $region,
         'address'             => $snapshot['address'],
         'start_date'          => $snapshot['start_date'],
+        'arrival_time'        => isset($snapshot['arrival_time']) ? $snapshot['arrival_time'] : '',
         'end_date'            => $snapshot['end_date'],
         'signup_cutoff'       => $snapshot['signup_cutoff'],
         'requires_wwcc'       => $snapshot['requires_wwcc'] ? 1 : 0,
+        // A snapshot stored before props were sent has no key.
+        'props_allowed'       => (!isset($snapshot['props_allowed']) || $snapshot['props_allowed']) ? 1 : 0,
         'gec_user_id'         => 0,
         'poc_user_id'         => 0,
         // Out of territory, signing up here is this board's own list, with no limit -

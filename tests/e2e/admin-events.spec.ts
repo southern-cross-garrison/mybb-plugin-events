@@ -72,11 +72,11 @@ async function fillEventForm(
 	for (const day of values.days ?? []) {
 		const row = page.locator(`[data-events-day-date="${day.date}"]`);
 		await row
-			.locator('input[type="time"]')
+			.locator('input:is([data-events-day-time="start"], [data-events-day-time="end"])')
 			.nth(0)
 			.fill((day.start ?? '09:00:00').slice(0, 5));
 		await row
-			.locator('input[type="time"]')
+			.locator('input:is([data-events-day-time="start"], [data-events-day-time="end"])')
 			.nth(1)
 			.fill((day.end ?? '17:00:00').slice(0, 5));
 	}
@@ -285,10 +285,10 @@ test.describe('admin event management', () => {
 		await gotoEventsAdmin(page, `&action=edit&id=${event.id}`);
 		await expect(page.locator('[data-events-day-date]')).toHaveCount(2);
 		await expect(
-			page.locator('[data-events-day-date="2026-10-17"] input[type="time"]').first()
+			page.locator('[data-events-day-date="2026-10-17"] input:is([data-events-day-time="start"], [data-events-day-time="end"])').first()
 		).toHaveValue('09:00');
 		await expect(
-			page.locator('[data-events-day-date="2026-10-18"] input[type="time"]').first()
+			page.locator('[data-events-day-date="2026-10-18"] input:is([data-events-day-time="start"], [data-events-day-time="end"])').first()
 		).toHaveValue('10:00');
 	});
 

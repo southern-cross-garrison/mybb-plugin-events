@@ -313,6 +313,7 @@ function events_admin_edit_event()
     // class it is handed - MyBB's own .text_input here.
     $date_options = array("input_class" => "text_input");
     $container->output_row("Start Date", "When the event itself begins. Pick a date from the calendar, or type it as YYYY-MM-DD.", events_datetime_field("start_date", "start_date", $values['start_date'], $date_options + array("required" => true, "time_required" => true, "label" => "Start")), "start_date");
+    $container->output_row("Arrival Time", "Optional. No later than the start time.", events_arrival_field("arrival_time", $values['arrival_time'], array("input_class" => "text_input")), "arrival_time");
     $container->output_row("End Date", "When it finishes. Signups close here when no cutoff is set below.", events_datetime_field("end_date", "end_date", $values['end_date'], $date_options + array("required" => true, "time_required" => true, "label" => "End")), "end_date");
     $container->output_row("Signup Cutoff", "Optional. RSVPs close at this time; leave blank to keep them open until the event ends.", events_datetime_field("signup_cutoff", "signup_cutoff", $values['signup_cutoff'], $date_options + array("label" => "Signup cutoff")), "signup_cutoff");
     $max_hint = "Optional. Leave empty for no limit. On an event of several days it applies to each day. Once it is reached, new signups join a waitlist and are given places in signup order as they free up.";
@@ -324,6 +325,7 @@ function events_admin_edit_event()
         $wwcc_name = htmlspecialchars_uni(events_wwcc_name());
         $container->output_row("Requires " . $wwcc_name, "Attendees must have a " . $wwcc_name . " on file", $form->generate_check_box("requires_wwcc", 1, "This event requires a " . $wwcc_name, array("id" => "requires_wwcc", "checked" => !empty($values['requires_wwcc']))), "requires_wwcc");
     }
+    $container->output_row("Props", "", $form->generate_check_box("props_allowed", 1, "Blasters and other hand-held props (e.g. lightsabers) are allowed", array("id" => "props_allowed", "checked" => !empty($values['props_allowed']))), "props_allowed", array(), array("class" => "events_type_troop"));
     $container->output_row("Coordinator", "The member who manages this event", $form->generate_select_box("gec_user_id", events_coordinator_select_options($coordinators), $values['gec_user_id'], array("id" => "gec_user_id")), "gec_user_id");
     $container->output_row("Point of Contact", "Optional. Who attendees should contact about the event - yourself, or anybody signed up to it. Shown on the event page, and can open the attendance sheet.", $form->generate_select_box("poc_user_id", events_poc_options($event), $values['poc_user_id'], array("id" => "poc_user_id")), "poc_user_id");
 
@@ -336,6 +338,7 @@ function events_admin_edit_event()
         'container_id' => 'event_days_grid',
         'start_input'  => 'start_date',
         'end_input'    => 'end_date',
+        'arrival_input' => 'arrival_time',
         'id_prefix'    => 'event_day_',
         'input_class'  => 'text_input',
     ));

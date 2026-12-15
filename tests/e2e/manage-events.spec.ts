@@ -80,11 +80,11 @@ async function fillEventForm(page: Page, values: EventFormValues) {
 	for (const day of values.days ?? []) {
 		const row = page.locator(`[data-events-day-date="${day.date}"]`);
 		await row
-			.locator('input[type="time"]')
+			.locator('input:is([data-events-day-time="start"], [data-events-day-time="end"])')
 			.nth(0)
 			.fill((day.start ?? '09:00:00').slice(0, 5));
 		await row
-			.locator('input[type="time"]')
+			.locator('input:is([data-events-day-time="start"], [data-events-day-time="end"])')
 			.nth(1)
 			.fill((day.end ?? '17:00:00').slice(0, 5));
 	}
@@ -1121,7 +1121,7 @@ test.describe('front-end event management', () => {
 		// the server ever sees it. The point of this test is the server's own handling, so the
 		// value goes in the way a forged or scripted post would deliver it.
 		await page
-			.locator('[data-events-day-date="2026-10-24"] input[type="time"]')
+			.locator('[data-events-day-date="2026-10-24"] input:is([data-events-day-time="start"], [data-events-day-time="end"])')
 			.first()
 			.evaluate((input: HTMLInputElement) => {
 				input.type = 'text';
@@ -1150,7 +1150,7 @@ test.describe('front-end event management', () => {
 		// strtotime() reads "now" and "+3 hours" as times, so they used to be saved as
 		// whatever the clock said when the form was submitted.
 		await page
-			.locator('[data-events-day-date="2026-10-24"] input[type="time"]')
+			.locator('[data-events-day-date="2026-10-24"] input:is([data-events-day-time="start"], [data-events-day-time="end"])')
 			.first()
 			.evaluate((input: HTMLInputElement) => {
 				input.type = 'text';
@@ -1183,7 +1183,7 @@ test.describe('front-end event management', () => {
 		});
 
 		const times = (date: string) =>
-			page.locator(`[data-events-day-date="${date}"] input[type="time"]`);
+			page.locator(`[data-events-day-date="${date}"] input:is([data-events-day-time="start"], [data-events-day-time="end"])`);
 
 		// Saturday night runs into Sunday, which has been left to start at midnight - the two
 		// rows would claim the same hours.
@@ -1294,7 +1294,7 @@ test.describe('front-end event management', () => {
 
 		const dates = ['2026-10-23', '2026-10-24', '2026-10-25'];
 		const times = (date: string) =>
-			page.locator(`[data-events-day-date="${date}"] input[type="time"]`);
+			page.locator(`[data-events-day-date="${date}"] input:is([data-events-day-time="start"], [data-events-day-time="end"])`);
 		await expect(page.locator('[data-events-day-date]')).toHaveCount(3);
 		for (const date of dates) {
 			await expect(times(date).nth(0)).toHaveValue('09:00');
@@ -1336,7 +1336,7 @@ test.describe('front-end event management', () => {
 		await page.goto(`/manage_event.php?id=${eventId}`);
 
 		for (const date of ['2026-10-23', '2026-10-24']) {
-			const times = page.locator(`[data-events-day-date="${date}"] input[type="time"]`);
+			const times = page.locator(`[data-events-day-date="${date}"] input:is([data-events-day-time="start"], [data-events-day-time="end"])`);
 			await expect(times.nth(0)).toHaveValue('09:00');
 			await expect(times.nth(1)).toHaveValue('18:00');
 		}

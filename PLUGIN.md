@@ -202,22 +202,33 @@ Either way the details are:
 - Start and end dates. Both need a time as well as a date - there is no default, since
   midnight would put the end at the _start_ of the last day - and the end has to be later
   than the start
+- Arrival time (optional) - when members should turn up, on the start date. Blank is the
+  start time itself, and it can be the start or earlier but never later. Shown as its own
+  line on the event page and in the announcement thread when it is earlier than the
+  start, and a downloaded or subscribed calendar entry runs from the arrival to the end
 - Type - a troop (the default) or a social event. See [Social Events](#social-events)
 - Signup cutoff (optional - with none, signups stay open until the event ends)
 - Maximum troopers and maximum wranglers, or for a social event maximum attendees
   (optional - empty is no limit). On an event of several days each is a limit per day.
   The form shows only the chosen type's. See [Maximums and the Waitlist](#maximums-and-the-waitlist)
 - WWCC requirement
+- Props - whether blasters and other hand-held props (lightsabers and the like) are
+  allowed. A troop only, and ticked unless the coordinator unticks it; events from before
+  the field existed allow them. An event that turns them away says so on the event page,
+  in the announcement thread and in its calendar entry, and one that allows them says
+  nothing
 - GEC assignment - see below
-- Event days - the hours the event runs on each of its days. The rows follow the start
-  and end dates rather than being typed, and a single-day event has none at all. Each
-  row starts with the event's start and end times, and keeps following them until its own
-  are changed. A night
+- Event days - the hours the event runs on each of its days, and when to arrive on each.
+  The rows follow the start and end dates rather than being typed, and a single-day event
+  has none at all. Each row starts with the event's arrival, start and end times, and
+  keeps following them until its own are changed. A day's arrival follows the same rule as
+  the event's - no later than that day's start, which for a day left without a start
+  time is midnight. A night
   that runs past midnight is not a second day: an event shorter than a day is on the
   date it starts, and one that ends before 06:00 finished the night before, so a
   22:00 to 01:00 troop is one night and two such nights are two rows. A day whose end
   time is earlier than its start runs overnight, and has to be over before the next
-  day's start time
+  day's arrival or start time
 - Excluded users (optional) - a tag field: type part of a username, pick the member from
   the list it filters down, and they appear as a lozenge with an X to take them off again.
   Only a member who exists can be added, and an excluded member is not shown the event at
@@ -324,7 +335,7 @@ other reason would quietly hand it to them.
 ### Announcement Threads
 
 Going live posts the event to the forums. The thread is generated from the event - dates,
-region, address, coordinator, signup cutoff, WWCC requirement, the day-by-day schedule,
+region, address, arrival time, coordinator, signup cutoff, WWCC requirement, a ban on props, the day-by-day schedule,
 the description and a link back to the event page - so there is nothing to write and
 nothing to keep in step by hand. Members discuss the event in the replies.
 

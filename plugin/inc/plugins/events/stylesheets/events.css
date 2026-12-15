@@ -563,7 +563,7 @@ textarea.events_input {
 /* A row of the event form's day grid: one day the event covers, and the hours it runs
    that day. The date is derived from the event's start and end dates rather than typed,
    so it reads as a label and posts as a hidden field. The row wraps to a stack on a
-   narrow screen, where the date and two controls will not sit side by side. */
+   narrow screen, where the date and its controls will not sit side by side. */
 .events_day_row {
 	display: flex;
 	flex-wrap: wrap;

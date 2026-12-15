@@ -272,15 +272,19 @@ export interface EventInput {
 	externalSignupUrl?: string;
 	/** MySQL datetime, or an offset from TEST_NOW. */
 	start?: string | { days?: number; hours?: number };
+	/** When to arrive on the start date, 'HH:MM:SS'; none (the start) when omitted. */
+	arrival?: string;
 	end?: string | { days?: number; hours?: number };
 	signupCutoff?: string | { days?: number; hours?: number } | null;
 	requiresWwcc?: boolean;
+	/** Whether blasters and other hand-held props are allowed; they are when omitted. */
+	propsAllowed?: boolean;
 	coordinator?: string;
 	/** Username of the event's point of contact; nobody when omitted. */
 	pointOfContact?: string;
 	threadId?: number | null;
 	/** Dates (YYYY-MM-DD) for a multi-day event. */
-	days?: Array<{ date: string; start?: string; end?: string }>;
+	days?: Array<{ date: string; arrival?: string; start?: string; end?: string }>;
 	excluded?: string[];
 	/** Places per role (per day, on a multi-day event); 0 or omitted is no limit. */
 	maxTroopers?: number;
@@ -315,9 +319,9 @@ export async function createEvent(input: EventInput): Promise<number> {
 
 	const result = await execute(
 		`INSERT INTO ${T('event_plugin_events')}
-       (title, event_type, description, status, region, address, external_signup_url, start_date, end_date, signup_cutoff,
-        requires_wwcc, gec_user_id, poc_user_id, max_troopers, max_wranglers, max_attendees, created_by, thread_id, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (title, event_type, description, status, region, address, external_signup_url, start_date, arrival_time, end_date, signup_cutoff,
+        requires_wwcc, props_allowed, gec_user_id, poc_user_id, max_troopers, max_wranglers, max_attendees, created_by, thread_id, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		[
 			input.title,
 			input.eventType ?? 'troop',
@@ -327,9 +331,11 @@ export async function createEvent(input: EventInput): Promise<number> {
 			input.address ?? '',
 			input.externalSignupUrl ?? '',
 			start,
+			input.arrival ?? null,
 			end,
 			cutoff,
 			input.requiresWwcc ? 1 : 0,
+			input.propsAllowed === false ? 0 : 1,
 			uid(input.coordinator ?? 'gec'),
 			input.pointOfContact ? uid(input.pointOfContact) : 0,
 			input.maxTroopers ?? 0,
@@ -346,8 +352,8 @@ export async function createEvent(input: EventInput): Promise<number> {
 
 	for (const day of input.days ?? []) {
 		await execute(
-			`INSERT INTO ${T('event_plugin_event_days')} (event_id, date, start_time, end_time) VALUES (?, ?, ?, ?)`,
-			[eventId, day.date, day.start ?? '09:00:00', day.end ?? '17:00:00']
+			`INSERT INTO ${T('event_plugin_event_days')} (event_id, date, arrival_time, start_time, end_time) VALUES (?, ?, ?, ?, ?)`,
+			[eventId, day.date, day.arrival ?? null, day.start ?? '09:00:00', day.end ?? '17:00:00']
 		);
 	}
 

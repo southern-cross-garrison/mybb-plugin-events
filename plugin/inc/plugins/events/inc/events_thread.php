@@ -249,6 +249,12 @@ function events_event_post_content(array $event)
     }
     $content .= $zone_suffix . "\n";
 
+    $arrival = events_event_arrival($event);
+    if($arrival !== '')
+    {
+        $content .= "[b]Arrive:[/b] " . events_format_date($arrival) . $zone_suffix . "\n";
+    }
+
     $types = events_event_types();
     $content .= "[b]Type:[/b] " . $types[events_event_type($event)] . "\n";
 
@@ -300,6 +306,11 @@ function events_event_post_content(array $event)
         $content .= "[b]Requirement:[/b] attendees must have a current " . events_escape_bbcode(events_wwcc_name()) . " on file.\n";
     }
 
+    if(events_event_bans_props($event))
+    {
+        $content .= "[b]Props:[/b] no blasters or other hand-held props, lightsabers included.\n";
+    }
+
     // Days are what splits a multi-day event up for signups, so they are worth spelling
     // out. A single-day event has none, and the When line above already says it all.
     $days = events_get_event_days($event_id);
@@ -310,8 +321,13 @@ function events_event_post_content(array $event)
         {
             $content .= "[*]" . events_format_date($day['date'], $mybb->settings['dateformat'])
                       . ": " . events_format_date($day['date'] . ' ' . $day['start_time'], $mybb->settings['timeformat'])
-                      . " - " . events_format_date($day['date'] . ' ' . $day['end_time'], $mybb->settings['timeformat'])
-                      . "\n";
+                      . " - " . events_format_date($day['date'] . ' ' . $day['end_time'], $mybb->settings['timeformat']);
+            $day_arrival = events_day_arrival_text($day, $mybb->settings['timeformat']);
+            if($day_arrival !== '')
+            {
+                $content .= ", " . $day_arrival;
+            }
+            $content .= "\n";
         }
         $content .= "[/list]\n";
     }

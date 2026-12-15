@@ -102,6 +102,21 @@ function events_event_requires_wwcc($event)
 }
 
 /**
+ * Whether an event turns away blasters and other hand-held props.
+ *
+ * Only ever a troop: nobody brings a prop to a social event, so whatever the box was left
+ * at there means nothing. Read defensively, since a board that has not run the upgrade
+ * adding the column has no key - and an event saying nothing about props allows them.
+ *
+ * @param array $event
+ * @return bool
+ */
+function events_event_bans_props($event)
+{
+    return !events_is_social($event) && isset($event['props_allowed']) && empty($event['props_allowed']);
+}
+
+/**
  * The timezone every date the plugin stores is written and read in.
  *
  * Nothing the plugin stores carries an offset: an event's start, its signup cutoff, the
@@ -3252,6 +3267,79 @@ function events_format_long_date($date)
 
     return events_date('l', $timestamp) . ', ' . events_format_date_day($timestamp)
         . ' at ' . events_date($mybb->settings['timeformat'], $timestamp);
+}
+
+/**
+ * An arrival time as stored ('H:i:s'), or '' when it says nothing the start does not.
+ *
+ * Blank is arriving at the start, and so is an arrival at the start itself, so neither is
+ * worth a line of its own. A later one is refused by the forms and dropped on save
+ * (events_arrival_time_to_store()), and is ignored here too in case a row predates that.
+ *
+ * @param mixed $arrival The stored arrival_time: 'H:i:s', NULL or absent
+ * @param string $start_time 'H:i:s'
+ * @return string
+ */
+function events_arrival_before($arrival, $start_time)
+{
+    $arrival = (string)$arrival;
+
+    if(!preg_match('/^\d{2}:\d{2}:\d{2}$/', $arrival) || $arrival >= (string)$start_time)
+    {
+        return '';
+    }
+
+    return $arrival;
+}
+
+/**
+ * When to arrive for a single-day event, or for the first day of one whose days have not
+ * been given arrival times of their own: 'Y-m-d H:i:s' on the start date, or '' when that
+ * is the start.
+ *
+ * @param array $event Event row
+ * @return string
+ */
+function events_event_arrival(array $event)
+{
+    $start = (string)$event['start_date'];
+    $arrival = events_arrival_before(isset($event['arrival_time']) ? $event['arrival_time'] : '', substr($start, 11, 8));
+
+    return $arrival === '' ? '' : substr($start, 0, 10) . ' ' . $arrival;
+}
+
+/**
+ * When to arrive on one day of a multi-day event: 'H:i:s', or '' when that is its start.
+ * A day with no start time starts at midnight, so it can have no earlier arrival.
+ *
+ * @param array $day event_day row
+ * @return string
+ */
+function events_day_arrival(array $day)
+{
+    $start = !empty($day['start_time']) ? (string)$day['start_time'] : '00:00:00';
+
+    return events_arrival_before(isset($day['arrival_time']) ? $day['arrival_time'] : '', $start);
+}
+
+/**
+ * "arrive 08:30" for a day whose arrival is before its start, or '' when there is nothing
+ * to add. Lower case, because it follows a day's label.
+ *
+ * @param array $day event_day row
+ * @param string $format The format of the times it sits beside: events_day_label()'s
+ *                       H:i by default, the board's time format in the thread
+ * @return string
+ */
+function events_day_arrival_text(array $day, $format = 'H:i')
+{
+    $arrival = events_day_arrival($day);
+    if($arrival === '')
+    {
+        return '';
+    }
+
+    return 'arrive ' . events_date($format, events_strtotime($day['date'] . ' ' . $arrival));
 }
 
 /**

@@ -323,6 +323,40 @@ events_save_event(${eventId}, $input, 1); echo 'ok';`
 		expect((await onBoard('b', () => getThread(Number(updated?.thread_id)))).subject).toBe('Supanova 2026');
 	});
 
+	test('arrival times go with the event, on the event and on each of its days', async () => {
+		const eventId = await createEvent({
+			title: 'Supanova',
+			region: 'Sydney',
+			start: '2026-10-17 09:00:00',
+			arrival: '08:15:00',
+			end: '2026-10-18 16:00:00',
+			days: [
+				{ date: '2026-10-17', arrival: '08:15:00', start: '09:00:00', end: '17:00:00' },
+				{ date: '2026-10-18', start: '10:00:00', end: '16:00:00' },
+			],
+		});
+		await eventChanged('a', eventId);
+		await deliver('a');
+
+		const mirror = await mirroredEvent('b', 'a', eventId);
+		expect(String(mirror?.arrival_time)).toBe('08:15:00');
+		const days = await onBoard('b', () =>
+			query(`SELECT arrival_time FROM ${T('event_plugin_event_days')} WHERE event_id = ? ORDER BY date`, [mirror?.id])
+		);
+		expect(days.map((day: any) => day.arrival_time)).toEqual(['08:15:00', null]);
+	});
+
+	test('a troop that turns props away does so on the boards it goes to', async () => {
+		const banned = await createEvent({ title: 'Hospital Visit', region: 'Sydney', propsAllowed: false });
+		const allowed = await createEvent({ title: 'Supanova', region: 'Sydney' });
+		await eventChanged('a', banned);
+		await eventChanged('a', allowed);
+		await deliver('a');
+
+		expect(Number((await mirroredEvent('b', 'a', banned))?.props_allowed)).toBe(0);
+		expect(Number((await mirroredEvent('b', 'a', allowed))?.props_allowed)).toBe(1);
+	});
+
 	test('an event can be sent or held back by hand, whatever its region', async ({ page }) => {
 		const sydney = await createEvent({ title: 'Supanova', region: 'Sydney' });
 		const canberra = await createEvent({ title: 'Floriade', region: 'Canberra' });

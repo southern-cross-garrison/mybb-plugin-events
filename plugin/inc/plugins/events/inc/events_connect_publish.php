@@ -643,6 +643,9 @@ function events_connect_event_snapshot(array $event, $mode)
         $days[] = array(
             'id'         => (int)$day['id'],
             'date'       => $day['date'],
+            // A board without arrival times ignores the key, and one sending none reads as
+            // arriving at the start.
+            'arrival_time' => isset($day['arrival_time']) ? (string)$day['arrival_time'] : '',
             'start_time' => (string)$day['start_time'],
             'end_time'   => (string)$day['end_time'],
         );
@@ -661,6 +664,7 @@ function events_connect_event_snapshot(array $event, $mode)
         'region'        => (string)$event['region'],
         'address'       => isset($event['address']) ? (string)$event['address'] : '',
         'start_date'    => $event['start_date'],
+        'arrival_time'  => isset($event['arrival_time']) ? (string)$event['arrival_time'] : '',
         'end_date'      => $event['end_date'],
         'signup_cutoff' => $cutoff,
         'timezone'      => events_event_timezone_name($event),
@@ -669,6 +673,7 @@ function events_connect_event_snapshot(array $event, $mode)
         'max_wranglers' => (int)$event['max_wranglers'],
         'max_attendees' => isset($event['max_attendees']) ? (int)$event['max_attendees'] : 0,
         'requires_wwcc' => events_event_requires_wwcc($event),
+        'props_allowed' => !events_event_bans_props($event),
         'url'           => $mybb->settings['bburl'] . '/event.php?id=' . (int)$event['id'],
     );
 }

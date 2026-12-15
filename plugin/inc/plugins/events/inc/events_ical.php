@@ -183,12 +183,16 @@ function events_ical_vevents_in_zone(array $event, $user_id)
     // It carries the event's own instants rather than a date and two times: an event on
     // one date can still run 24 hours or more (see events_event_dates()), and rebuilt from
     // its times on its start date a 02:00 to 03:00-the-next-day troop came out an hour long.
+    //
+    // An entry runs from when members arrive, which is the start unless an earlier arrival
+    // is set: the calendar is what tells a member when to leave home.
     if(empty($days))
     {
+        $arrival = events_event_arrival($event);
         $days = array(array(
             'id'    => 0,
             'date'  => events_date('Y-m-d', events_strtotime($event['start_date'])),
-            'start' => events_strtotime($event['start_date']),
+            'start' => events_strtotime($arrival !== '' ? $arrival : $event['start_date']),
             'end'   => events_strtotime($event['end_date']),
         ));
     }
@@ -272,6 +276,10 @@ function events_ical_vevents_in_zone(array $event, $user_id)
     {
         $details[] = events_wwcc_name() . ' required.';
     }
+    if(events_event_bans_props($event))
+    {
+        $details[] = 'No blasters or other hand-held props.';
+    }
     if($address !== '')
     {
         $details[] = 'Address: ' . $address;
@@ -313,10 +321,19 @@ function events_ical_vevents_in_zone(array $event, $user_id)
             // A day stores only its times, so one that finishes at or before the time it
             // starts - ending at midnight, or running overnight - finishes on the following
             // date. Stepped on the wall clock in the event's zone, so a DST change that night
-            // is honoured.
+            // is honoured. Decided from the start, not the arrival: a 22:00 to 01:00 night
+            // with members arriving at 21:00 still finishes the next day.
             if($end <= $start)
             {
                 $end = events_strtotime('+1 day', $end);
+            }
+
+            // From the arrival, like a single-day event's entry above. It is never later than
+            // the start, on the same date.
+            $arrival = events_day_arrival($day);
+            if($arrival !== '')
+            {
+                $start = events_strtotime($day['date'] . ' ' . $arrival);
             }
 
             $dtstart = "DTSTART:" . gmdate('Ymd\THis\Z', $start);

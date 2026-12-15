@@ -78,6 +78,15 @@ function events_render_event_card(array $event, $thread_id = 0)
     $zone_suffix = $zone_label !== '' ? ' <span class="event_timezone">(' . htmlspecialchars_uni($zone_label) . ')</span>' : '';
     $event_start_date = events_format_long_date($event['start_date']) . $zone_suffix;
     $event_end_date = events_format_long_date($event['end_date']) . $zone_suffix;
+
+    // A whole row or nothing, like the address: an arrival at the start, or none, says
+    // nothing the Starts row does not.
+    $event_arrival_row = '';
+    $event_arrival = events_event_arrival($event);
+    if($event_arrival !== '')
+    {
+        $event_arrival_row = '<p><strong>Arrive:</strong> <span id="event_arrival">' . events_format_long_date($event_arrival) . $zone_suffix . '</span></p>';
+    }
     $event_description = events_parse_description($event['description']);
     $event_type = events_event_type($event);
     $event_types = events_event_types();
@@ -141,13 +150,23 @@ function events_render_event_card(array $event, $thread_id = 0)
         $event_wwcc_row = '<p id="event_requires_wwcc"><strong>Requires ' . htmlspecialchars_uni(events_wwcc_name()) . ':</strong> Yes</p>';
     }
 
+    // Said only when they are not: an event that says nothing about props has always
+    // meant they were welcome.
+    $event_props_row = '';
+    if(events_event_bans_props($event))
+    {
+        $event_props_row = '<p id="event_props"><strong>Blasters and props:</strong> Not allowed</p>';
+    }
+
     $event_days_block = '';
     if(!empty($event_days))
     {
         $items = '';
         foreach($event_days as $day)
         {
-            $items .= '<li class="event_day" data-day-id="' . (int)$day['id'] . '">' . events_day_label($day) . '</li>';
+            $arrival = events_day_arrival_text($day);
+            $items .= '<li class="event_day" data-day-id="' . (int)$day['id'] . '">' . events_day_label($day)
+                . ($arrival !== '' ? ', <span class="event_day_arrival">' . $arrival . '</span>' : '') . '</li>';
         }
         $event_days_block = '<div id="event_days"><h3 class="events_section_heading">Event Days</h3><ul>' . $items . '</ul></div>';
     }

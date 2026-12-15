@@ -640,6 +640,43 @@ function events_day_label($day)
 }
 
 /**
+ * A day as the signup steps name it: its label, and when to arrive if that is before its
+ * start - "Sat 6 Mar 2027 (10:00 - 16:00), arrive 09:15".
+ *
+ * @param array $day
+ * @return string
+ */
+function events_signup_day_when($day)
+{
+    $arrival = events_day_arrival_text($day);
+
+    return events_day_label($day) . ($arrival !== '' ? ', ' . $arrival : '');
+}
+
+/**
+ * A single-day event's start as the signup steps name it, inside a sentence - "Oct 20 at
+ * 10am, arrive 9:15am" - or '' when it has no usable start.
+ *
+ * @param array $event
+ * @return string
+ */
+function events_signup_event_when(array $event)
+{
+    $when = events_format_when($event['start_date']);
+    $arrival = events_event_arrival($event);
+
+    if($when === '' || $arrival === '')
+    {
+        return $when;
+    }
+
+    // In events_format_when()'s own style, so the two times read alike.
+    $stamp = events_strtotime($arrival);
+
+    return $when . ', arrive ' . events_date((int)events_date('i', $stamp) === 0 ? 'ga' : 'g:ia', $stamp);
+}
+
+/**
  * Short label used in dense tables.
  *
  * @param array $day

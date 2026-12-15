@@ -244,6 +244,13 @@ $manage_details .= events_form_field(
 );
 
 $manage_details .= events_form_field(
+    'event_form_arrival_time',
+    'Arrival Time',
+    events_arrival_field('event_form_arrival_time', $values['arrival_time'], array('described' => true)),
+    'Optional. No later than the start time.'
+);
+
+$manage_details .= events_form_field(
     'event_form_end_date',
     'End Date',
     events_datetime_field('end_date', 'event_form_end_date', $values['end_date'], array(
@@ -292,6 +299,15 @@ if(events_wwcc_enabled())
         . '</div></div>';
 }
 
+// Troop only, like the trooper and wrangler maximums: nobody brings a prop to a social.
+$manage_details .= '<div class="events_field events_type_troop">'
+    . '<span class="events_label">Props</span>'
+    . '<div class="events_options">'
+    . '<label class="events_option"><input type="checkbox" name="props_allowed" id="event_form_props_allowed" value="1"'
+    . (!empty($values['props_allowed']) ? ' checked="checked"' : '') . ' /> '
+    . 'Blasters and other hand-held props (e.g. lightsabers) are allowed</label>'
+    . '</div></div>';
+
 $manage_details .= events_form_field(
     'event_form_gec_user_id',
     'Coordinator',
@@ -322,6 +338,7 @@ $days_grid = events_event_days_grid($values, array(
     'container_id' => 'event_form_days',
     'start_input'  => 'event_form_start_date',
     'end_input'    => 'event_form_end_date',
+    'arrival_input' => 'event_form_arrival_time',
     'id_prefix'    => 'event_form_day_',
 ));
 

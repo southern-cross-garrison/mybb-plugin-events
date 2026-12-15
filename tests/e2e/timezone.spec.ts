@@ -183,7 +183,7 @@ test.describe('day hours saved on a daylight-saving change', () => {
 		await page.locator('#event_form_end_date').fill('2026-10-25');
 		await page.locator('#event_form_end_date_time').fill('17:00');
 
-		const row = page.locator('[data-events-day-date="2026-10-24"] input[type="time"]');
+		const row = page.locator('[data-events-day-date="2026-10-24"] input:is([data-events-day-time="start"], [data-events-day-time="end"])');
 		await row.nth(0).fill('02:30');
 		await row.nth(1).fill('06:00');
 		await page.locator('#manage_event_submit').click();
@@ -354,7 +354,7 @@ test.describe(`an event across the ${SYDNEY} daylight-saving change`, () => {
 		await expect(rows.locator('.events_day_date')).toHaveText(DST_WEEKEND.map((day) => day.label));
 
 		for (const day of DST_WEEKEND) {
-			const times = page.locator(`[data-events-day-date="${day.date}"] input[type="time"]`);
+			const times = page.locator(`[data-events-day-date="${day.date}"] input:is([data-events-day-time="start"], [data-events-day-time="end"])`);
 			await times.nth(0).fill('09:00');
 			await times.nth(1).fill('17:00');
 		}
@@ -425,7 +425,7 @@ test.describe(`an event across the ${SYDNEY} daylight-saving change`, () => {
 		).toEqual(DST_WEEKEND.map((day) => day.date));
 
 		for (const day of DST_WEEKEND) {
-			const times = page.locator(`[data-events-day-date="${day.date}"] input[type="time"]`);
+			const times = page.locator(`[data-events-day-date="${day.date}"] input:is([data-events-day-time="start"], [data-events-day-time="end"])`);
 			await times.nth(0).fill('09:00');
 			await times.nth(1).fill('17:00');
 		}
@@ -542,7 +542,7 @@ test.describe(`the day grid without JavaScript, across the ${SYDNEY} change`, ()
 		await expect(rows.locator('.events_day_date')).toHaveText(DST_WEEKEND.map((day) => day.label));
 
 		for (const day of DST_WEEKEND) {
-			const times = page.locator(`[data-events-day-date="${day.date}"] input[type="time"]`);
+			const times = page.locator(`[data-events-day-date="${day.date}"] input:is([data-events-day-time="start"], [data-events-day-time="end"])`);
 			await times.nth(0).fill('09:00');
 			await times.nth(1).fill('17:00');
 		}

@@ -839,7 +839,7 @@ if($rsvp_step === 'attendance')
         $day_lines = '';
         foreach($event_days as $day)
         {
-            $day_lines .= '<li>' . events_day_label($day) . '</li>';
+            $day_lines .= '<li>' . events_signup_day_when($day) . '</li>';
         }
 
         $rsvp_intro .= '<p>You are signing up for all <strong>' . $day_count . ' days</strong> of <strong>'
@@ -851,12 +851,12 @@ if($rsvp_step === 'attendance')
         $day = reset($event_days);
 
         $rsvp_intro .= '<p>You are signing up for <strong>' . $event_title . '</strong> on <strong>'
-                     . events_day_label($day) . '</strong>.</p>';
+                     . events_signup_day_when($day) . '</strong>.</p>';
     }
     else
     {
         // No day rows at all, so the event's own start is the only date there is to name.
-        $event_when = events_format_when($event['start_date']);
+        $event_when = events_signup_event_when($event);
 
         $rsvp_intro .= '<p>You are signing up for <strong>' . $event_title . '</strong>'
                      . ($event_when === '' ? '' : ' on ' . $event_when) . '.</p>';
@@ -1143,7 +1143,7 @@ elseif($rsvp_step === 'confirm')
     // said here instead.
     if($skip_attendance)
     {
-        $event_when = $event_days ? events_day_label(reset($event_days)) : events_format_when($event['start_date']);
+        $event_when = $event_days ? events_signup_day_when(reset($event_days)) : events_signup_event_when($event);
         if($event_when !== '')
         {
             $rsvp_body .= '<p><strong>When:</strong> <span id="confirm_when">' . $event_when . '</span></p>';
