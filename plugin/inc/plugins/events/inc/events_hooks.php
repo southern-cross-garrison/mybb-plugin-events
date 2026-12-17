@@ -1811,25 +1811,27 @@ function events_send_reminders(&$failures = array())
         }
 
         $user_ids = array();
-        // Troopers only: wranglers cannot author a troop report, so nagging them about a
-        // missing one is noise. It also keeps somebody who both trooped and wrangled from
-        // landing in $user_ids twice and being PMed twice.
+        // Everybody who attended and may write the report, which is what the page the PM
+        // links to asks (events_is_troop_report_author()). A coordinator may write it
+        // without having gone, but is only reminded about a troop they went to. DISTINCT
+        // because somebody who both trooped and wrangled holds two signups and is sent one
+        // PM.
         //
         // Joined to users because this is one PM to every recipient, and MyBB refuses the
         // whole PM if any one of them does not exist. Deleting a member drops their
         // signups (events_user_deleted()), but a single stray row would otherwise stop
         // this event's reminder for everybody, silently and permanently.
         $rsvp_query = $db->query("
-            SELECT r.user_id
+            SELECT DISTINCT r.user_id
             FROM " . TABLE_PREFIX . "event_plugin_rsvps r
             INNER JOIN " . TABLE_PREFIX . "users u ON r.source_host = '' AND u.uid = r.user_id
             WHERE r.event_id = " . (int)$event['id'] . "
-              AND r.role = 'trooper'
               AND r.status = 'attending'
         ");
         while($rsvp = $db->fetch_array($rsvp_query))
         {
-            if(in_array((int)$rsvp['user_id'], $excluded, true))
+            if(in_array((int)$rsvp['user_id'], $excluded, true)
+                || !events_is_troop_report_author($event, (int)$rsvp['user_id']))
             {
                 continue;
             }

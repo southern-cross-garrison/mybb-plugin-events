@@ -1042,14 +1042,13 @@ demo_signup($id, 'RaySutton', array('roles' => array('wrangler')));
 
 // The administrator troops this one as well, so the report can be written from the account
 // the plugin is being demonstrated from - events_can_create_troop_report() asks for a
-// trooper signup on a finished event, and an administrator has no other way to get one.
-// The costume is recorded against the signup rather than on their profile, which is where
-// events_save_signup() puts costumes anyway, so nothing about the account is touched.
-//
-// They are in neither the garrison nor the 501st group, so they also land in the draft's
-// third bucket - the one no other demo roster fills.
+// garrison member's signup on a finished event, and an administrator has neither to begin
+// with. join_usergroup() adds the group beside the ones they hold, so they stay an
+// administrator. The costume is recorded against the signup rather than on their profile,
+// which is where events_save_signup() puts costumes anyway.
 if($ADMIN_USERNAME !== null)
 {
+    join_usergroup($uids[$ADMIN_USERNAME], demo_group('Garrison Members'));
     demo_signup($id, $ADMIN_USERNAME, array('costumes' => array($costumes[0])));
 }
 

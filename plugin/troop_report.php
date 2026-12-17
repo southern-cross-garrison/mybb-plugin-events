@@ -45,14 +45,22 @@ if(events_is_social($event))
     error("Social events do not have troop reports.");
 }
 
+// Only its coordinators get this far: to everybody else a draft is hidden.
+if($event['status'] === 'pending')
+{
+    error("This event has not been published.");
+}
+
 if(!events_has_ended($event))
 {
     error("This event has not ended yet.");
 }
 
-if(!events_has_rsvped($event_id, null, 'trooper'))
+if(!events_is_troop_report_author($event))
 {
-    error("You must have attended this event as a trooper to write its troop report.");
+    error(events_has_rsvped($event_id)
+        ? "Only garrison members and coordinators can write troop reports."
+        : "You must have attended this event to write its troop report.");
 }
 
 $report = events_get_troop_report($event_id);

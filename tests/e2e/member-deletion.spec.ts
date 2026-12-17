@@ -394,7 +394,7 @@ test.describe('deleting a member who is queued on several events', () => {
 			'Waitlisted: Trooping (#1)'
 		);
 
-		// C: the reminder still reaches the two members who are left.
+		// C: the reminder still goes out, to the garrison member of the two who are left.
 		const output = await runScheduledTask('events_reminders');
 		expect(output).toContain('Event reminder PMs sent for 1 event(s)');
 		expect(
@@ -402,7 +402,7 @@ test.describe('deleting a member who is queued on several events', () => {
 		).toBe(1);
 		expect(
 			await countPrivateMessages('trooper2', 'Troop Report Needed: Deleted Queue Finished')
-		).toBe(1);
+		).toBe(0);
 
 		const log = await readErrorLogs();
 		expect(log, `PHP or MyBB logged errors:\n${log}`).toBe('');

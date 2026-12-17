@@ -199,7 +199,8 @@ function events_event_allows_guests($event)
 }
 
 /**
- * Whether a member is in the Garrison Members Group, which is who may invite wranglers.
+ * Whether a member is in the Garrison Members Group, which is who may invite wranglers
+ * and write troop reports (events_is_troop_report_author()).
  *
  * @param int|null $user_id
  * @return bool
@@ -1785,17 +1786,14 @@ function events_member_sql(array $member, $alias = '')
 }
 
 /**
- * Has the user signed up to this event in the given role?
- *
- * Defaults to 'trooper' so that any caller which does not care keeps the meaning it had
- * before wranglers existed.
+ * Does the user hold a place on this event? One on the waitlist does not.
  *
  * @param int $event_id
  * @param int|null $user_id
- * @param string $role
+ * @param string|null $role null for a place in any role
  * @return bool
  */
-function events_has_rsvped($event_id, $user_id = null, $role = 'trooper')
+function events_has_rsvped($event_id, $user_id = null, $role = null)
 {
     global $db;
 
@@ -1805,11 +1803,14 @@ function events_has_rsvped($event_id, $user_id = null, $role = 'trooper')
         return false;
     }
 
-    $query = $db->simple_select("event_plugin_rsvps", "id",
-        "event_id = " . (int)$event_id . " AND source_host = '' AND user_id = " . (int)$user['uid']
-        . " AND role = '" . $db->escape_string(events_rsvp_role($role)) . "' AND status = 'attending'");
+    $where = "event_id = " . (int)$event_id . " AND source_host = '' AND user_id = " . (int)$user['uid']
+        . " AND status = 'attending'";
+    if($role !== null)
+    {
+        $where .= " AND role = '" . $db->escape_string(events_rsvp_role($role)) . "'";
+    }
 
-    return $db->num_rows($query) > 0;
+    return $db->num_rows($db->simple_select("event_plugin_rsvps", "id", $where)) > 0;
 }
 
 /**
@@ -4191,11 +4192,38 @@ function events_needs_troop_report($event)
 }
 
 /**
+ * Is this user one of the people who write this event's troop report?
+ *
+ * Its coordinators are, whether or not they went - which is also who is left to write it
+ * when nobody from the garrison did. So is a garrison member who attended, in either role.
+ * A board that has not said which group its members are in has nobody to tell apart, so
+ * there anybody who attended counts.
+ *
+ * Only who, not whether there is a report to write: events_can_create_troop_report() is
+ * both.
+ *
+ * @param array $event
+ * @param int|null $user_id
+ * @return bool
+ */
+function events_is_troop_report_author($event, $user_id = null)
+{
+    if(events_is_event_gec($event['id'], $user_id))
+    {
+        return true;
+    }
+
+    return events_has_rsvped($event['id'], $user_id)
+        && ((int)events_get_setting('garrison_members_group') <= 0 || events_is_garrison_member($user_id));
+}
+
+/**
  * May this user draft/post the troop report for the event?
  *
- * The event must be a troop that has ended, the user must have attended as a trooper,
- * and no report may have been posted yet. Wranglers do not write troop reports, and
- * nobody writes one for a social event.
+ * The event must be a troop that went live and has ended, the user must be one of the
+ * people who write its report (events_is_troop_report_author()), and none may have been
+ * posted yet. Nobody writes one for a social event, or for a draft that never went live -
+ * which its coordinators can still open.
  *
  * @param array $event
  * @param int|null $user_id
@@ -4203,12 +4231,13 @@ function events_needs_troop_report($event)
  */
 function events_can_create_troop_report($event, $user_id = null)
 {
-    if(events_is_social($event) || !events_has_ended($event) || events_is_full_mirror_event($event))
+    if(events_is_social($event) || $event['status'] === 'pending' || !events_has_ended($event)
+        || events_is_full_mirror_event($event))
     {
         return false;
     }
 
-    if(!events_has_rsvped($event['id'], $user_id, 'trooper'))
+    if(!events_is_troop_report_author($event, $user_id))
     {
         return false;
     }

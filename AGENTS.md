@@ -581,6 +581,14 @@ baseline picks the change up.
   waitlisted rows too, with `day_status`. A new place a signup is read from has to decide
   which of the two it wants. The troop report, reminders and calendar want attending only.
 
+- Who may write a troop report is `events_is_troop_report_author()`: the event's coordinators,
+  whether or not they went, and anybody in the Garrison Members Group (or anybody at all while
+  that setting is empty) who held a place in either role. `troop_report.php`, the event card's
+  button and the reminder PM all ask it, and must go on agreeing: a reminder sent to anybody
+  else links to a page that refuses them. The reminder goes only to those of them who attended.
+  Of the fixtures, `trooper2` (501st group only), `wrangler` and `newbie` are not garrison
+  members, so a test that needs a second author uses `nowwcc` or `gec`.
+
 - A new front-end page needs three things beyond the file itself: a template file (synced
   on activate), its `THIS_SCRIPT` added to `EVENTS_STYLESHEET_ATTACHEDTO` in
   `events_stylesheets.php` - a page missing from that list renders completely unstyled -

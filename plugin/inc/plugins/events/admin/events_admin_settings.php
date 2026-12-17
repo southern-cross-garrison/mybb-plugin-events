@@ -492,7 +492,7 @@ function events_admin_settings()
     
     // Garrison Members group
     $form_container->output_row("Garrison Members Group",
-        "User group for Garrison Members (required for Legion ID validation)",
+        "Members of this group can write troop reports for events they attended, and invite wranglers",
         $form->generate_select_box("garrison_members_group", $user_groups, events_admin_settings_value('garrison_members_group', 'events_garrison_members_group')));
     
     // 501st Members group

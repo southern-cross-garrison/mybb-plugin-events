@@ -3,6 +3,7 @@ import { advanceClock, relativeToTestNow, setClock } from '../helpers/clock';
 import { runPhp, runScheduledTask } from '../helpers/container';
 import { loginAs } from '../helpers/auth';
 import { signUpThroughWizard } from '../helpers/rsvp';
+import { withSettings } from '../helpers/settings';
 import {
 	createEvent,
 	createRsvp,
@@ -27,14 +28,14 @@ const SUBJECT = 'Troop Report Needed:%';
  * MyBB's real task runner, with the clock moved to make events overdue.
  */
 test.describe('troop report reminders', () => {
-	test('PMs every attendee of a finished event with no troop report', async () => {
+	test('PMs every garrison member who attended a finished event with no troop report', async () => {
 		const eventId = await createEvent({
 			title: 'Overdue Troop',
 			start: relativeToTestNow({ days: -3 }),
 			end: relativeToTestNow({ days: -2 }),
 		});
 		await createRsvp(eventId, 'trooper1', { costumes: [TK] });
-		await createRsvp(eventId, 'trooper2', { costumes: [TK] });
+		await createRsvp(eventId, 'nowwcc', { role: 'wrangler' });
 
 		const output = await runScheduledTask('events_reminders');
 
@@ -43,25 +44,69 @@ test.describe('troop report reminders', () => {
 		expect(output).toContain('Event reminder PMs sent for 1 event(s)');
 
 		expect(await countPrivateMessages('trooper1', SUBJECT)).toBe(1);
-		expect(await countPrivateMessages('trooper2', SUBJECT)).toBe(1);
+		expect(await countPrivateMessages('nowwcc', SUBJECT)).toBe(1);
 
 		const report = await getTroopReport(eventId);
 		expect(report?.last_reminder_sent).toBeTruthy();
 	});
 
-	test('leaves wranglers alone: they cannot write the report', async () => {
+	test('leaves non-members alone: they cannot write the report', async () => {
 		const eventId = await createEvent({
-			title: 'Wrangled Overdue Troop',
+			title: 'Visited Overdue Troop',
 			start: relativeToTestNow({ days: -3 }),
 			end: relativeToTestNow({ days: -2 }),
 		});
 		await createRsvp(eventId, 'trooper1', { costumes: [TK] });
+		await createRsvp(eventId, 'trooper2', { costumes: [TK] });
 		await createRsvp(eventId, 'wrangler', { role: 'wrangler' });
 
 		await runScheduledTask('events_reminders');
 
 		expect(await countPrivateMessages('trooper1', SUBJECT)).toBe(1);
+		expect(await countPrivateMessages('trooper2', SUBJECT)).toBe(0);
 		expect(await countPrivateMessages('wrangler', SUBJECT)).toBe(0);
+	});
+
+	test('PMs a coordinator only about a troop they attended', async () => {
+		const missed = await createEvent({
+			title: 'Coordinator Missed Troop',
+			coordinator: 'gec',
+			start: relativeToTestNow({ days: -3 }),
+			end: relativeToTestNow({ days: -2 }),
+		});
+		await createRsvp(missed, 'trooper1', { costumes: [TK] });
+		const attended = await createEvent({
+			title: 'Coordinator Attended Troop',
+			coordinator: 'gec',
+			start: relativeToTestNow({ days: -3 }),
+			end: relativeToTestNow({ days: -2 }),
+		});
+		await createRsvp(attended, 'gec', { role: 'wrangler' });
+
+		await runScheduledTask('events_reminders');
+
+		expect(await countPrivateMessages('gec', '%Coordinator Missed Troop')).toBe(0);
+		expect(await countPrivateMessages('gec', '%Coordinator Attended Troop')).toBe(1);
+	});
+
+	test('PMs every attendee while no garrison group is set', async () => {
+		const restore = await withSettings({ events_garrison_members_group: '' });
+		try {
+			const eventId = await createEvent({
+				title: 'Groupless Overdue Troop',
+				start: relativeToTestNow({ days: -3 }),
+				end: relativeToTestNow({ days: -2 }),
+			});
+			await createRsvp(eventId, 'trooper2', { costumes: [TK] });
+			await createRsvp(eventId, 'wrangler', { role: 'wrangler' });
+
+			await runScheduledTask('events_reminders');
+
+			expect(await countPrivateMessages('trooper2', SUBJECT)).toBe(1);
+			expect(await countPrivateMessages('wrangler', SUBJECT)).toBe(1);
+		} finally {
+			await restore();
+		}
 	});
 
 	test('PMs a member who both trooped and wrangled exactly once', async () => {
@@ -239,17 +284,17 @@ test.describe('troop report reminders', () => {
 			await signUpThroughWizard(page, eventId, { costumes: [TK] });
 			// Apart in time, so the queue order is claimed_at rather than a tie.
 			await advanceClock({ minutes: 5 });
-			await loginAs(page, 'trooper2');
+			await loginAs(page, 'nowwcc');
 			await signUpThroughWizard(page, eventId);
 			expect(await getRsvpStatus(eventId, 'trooper1')).toBe('attending');
-			expect(await getRsvpStatus(eventId, 'trooper2')).toBe('waitlisted');
+			expect(await getRsvpStatus(eventId, 'nowwcc')).toBe('waitlisted');
 
 			await setClock(relativeToTestNow({ days: 4 }));
 			const output = await runScheduledTask('events_reminders');
 			expect(output).toContain('Event reminder PMs sent for 1 event(s)');
 
 			expect(await countPrivateMessages('trooper1', SUBJECT)).toBe(1);
-			expect(await countPrivateMessages('trooper2', SUBJECT)).toBe(0);
+			expect(await countPrivateMessages('nowwcc', SUBJECT)).toBe(0);
 		});
 
 		test('on a weekend, trooping any one day is enough to be reminded; waiting for every day is not', async ({
@@ -264,18 +309,18 @@ test.describe('troop report reminders', () => {
 			});
 			const [saturday, sunday] = (await getEventDays(eventId)).map((day) => Number(day.id));
 
-			// trooper1 takes Saturday's place; trooper2 waits for Saturday but gets Sunday's;
-			// nowwcc wants only Saturday and waits behind trooper2 for it.
+			// trooper1 takes Saturday's place; gec waits for Saturday but gets Sunday's;
+			// nowwcc wants only Saturday and waits behind gec for it.
 			await loginAs(page, 'trooper1');
 			await signUpThroughWizard(page, eventId, { costumes: [TK], dayRoles: { [sunday]: 'none' } });
 			await advanceClock({ minutes: 5 });
-			await loginAs(page, 'trooper2');
+			await loginAs(page, 'gec');
 			await signUpThroughWizard(page, eventId);
 			await advanceClock({ minutes: 5 });
 			await loginAs(page, 'nowwcc');
 			await signUpThroughWizard(page, eventId, { dayRoles: { [sunday]: 'none' } });
 
-			expect(await getClaimStatuses(eventId, 'trooper2')).toEqual({
+			expect(await getClaimStatuses(eventId, 'gec')).toEqual({
 				[saturday]: 'waitlisted',
 				[sunday]: 'attending',
 			});
@@ -286,7 +331,7 @@ test.describe('troop report reminders', () => {
 			await runScheduledTask('events_reminders');
 
 			expect(await countPrivateMessages('trooper1', SUBJECT)).toBe(1);
-			expect(await countPrivateMessages('trooper2', SUBJECT)).toBe(1);
+			expect(await countPrivateMessages('gec', SUBJECT)).toBe(1);
 			expect(await countPrivateMessages('nowwcc', SUBJECT)).toBe(0);
 		});
 	});

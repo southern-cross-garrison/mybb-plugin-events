@@ -541,9 +541,9 @@ Wranglers appear in their own section of the troop report, in the coordinator RS
 on the attendance sheet, and are counted separately from troopers everywhere a signup count
 is shown. The events listing and the Admin CP event list break the figure down into
 troopers and wranglers, so an event with helpers but no costumed attendance reads as
-"0 troopers, 1 wrangler" rather than an unexplained zero. They
-are not sent troop report reminders, and cannot author a troop report - that is troopers
-only, since the report records costumed attendance.
+"0 troopers, 1 wrangler" rather than an unexplained zero. A
+wrangler who is a garrison member can write the troop report and is sent its reminders like
+any trooper - see [Troop Reports](#troop-reports).
 
 ### Social Events
 
@@ -730,11 +730,22 @@ GECs can manage events and RSVPs directly from the event page (no Admin CP acces
 
 ### Troop Reports
 
-1. After an event ends, any attendee can create a troop report
+1. After an event ends, any garrison member who attended it, as a trooper or a wrangler,
+   can create a troop report. So can any event coordinator, whether or not they attended
 2. Go to the event page and click "Create Troop Report"
 3. Edit the draft report
 4. Post to the designated forum
 5. The plugin automatically comments on the event's announcement thread and archives the event
+
+A garrison member is anybody in the **Garrison Members Group**. Everybody else who attended -
+a visiting 501st trooper, a helper with a forum account - is listed on the report but cannot
+write it, unless they are a coordinator. Until it is posted, everybody who attended and can
+write it is sent a weekly reminder PM. Coordinators who didn't attend are not reminded, so a
+troop no garrison member attended sends no reminders: a coordinator has to notice it is still
+marked Needs Troop Report and write it.
+
+On a board with no Garrison Members Group set, anybody with an account who attended can write
+the report and is sent the reminders.
 
 ### Troop Attendance
 
@@ -1188,16 +1199,18 @@ re-activating the plugin converts them in place, data included.
 ## Permissions
 
 - **GEC (Garrison Event Coordinator)**: Can create and edit events, view and manage RSVPs
-  for assigned events from the event page, and generate attendance sheets - all without
-  Admin CP access. With Admin CP access, also reads the attendance Reports. Editing covers an event's status, so a coordinator takes their own
-  event live
+  for assigned events from the event page, generate attendance sheets, and write any troop's
+  report whether or not they attended it - all without Admin CP access. With Admin CP access,
+  also reads the attendance Reports. Editing covers an event's status, so a coordinator takes
+  their own event live
 - **Admin**: Full access to all features, including the Admin CP event module, which is
   additionally the only place an event can be deleted
 - **Users**: Can view live events, sign up to attend (trooping and/or wrangling), update
-  their own signup while signups are open, create troop reports, and see their own troop
-  history (and only their own) in the User CP
-- **Wranglers**: No membership or Legion ID required; may sign up to any event they can see, but
-  may not author troop reports
+  their own signup while signups are open, and see their own troop history (and only their
+  own) in the User CP
+- **Garrison members**: Can also write the troop report for a troop they attended, as a
+  trooper or a wrangler. On a board with no Garrison Members Group set, any attendee can
+- **Wranglers**: No membership or Legion ID required; may sign up to any event they can see
 - **Point of Contact**: Whoever an event names as its point of contact can open that event's
   attendance sheet, from "View Attendance Sheet" on the event, whether or not they are a
   coordinator. They cannot edit the event or manage its signups

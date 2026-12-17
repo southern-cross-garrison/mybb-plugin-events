@@ -16,6 +16,7 @@ import {
 	getEvent,
 	getThreadFirstPost,
 	getTroopReport,
+	setAdditionalGroups,
 	setUserField,
 	fixtures,
 	query,
@@ -76,7 +77,8 @@ test.describe('troop reports', () => {
 		const eventId = await finishedEvent('Attendees Only Troop');
 		await createRsvp(eventId, 'trooper1', { costumes: [TK] });
 
-		await loginAs(page, 'trooper2');
+		// A garrison member, so it is not having attended that turns them away.
+		await loginAs(page, 'nowwcc');
 		await page.goto(`/event.php?id=${eventId}`);
 		await expect(page.locator('#event_troop_report')).toHaveCount(0);
 
@@ -149,17 +151,17 @@ test.describe('troop reports', () => {
 	test('leaves out anybody who was only on the waitlist', async ({ page }) => {
 		const eventId = await finishedEvent('Waitlisted Troop');
 		await createRsvp(eventId, 'trooper1', { costumes: [TK] });
-		await createRsvp(eventId, 'trooper2', { costumes: [TD], status: 'waitlisted' });
+		await createRsvp(eventId, 'nowwcc', { costumes: [TD], status: 'waitlisted' });
 
 		await loginAs(page, 'trooper1');
 		await page.goto(`/troop_report.php?id=${eventId}`);
 
 		const draft = await page.locator('#troop_report_content').inputValue();
 		expect(draft).toContain('Ash - trooper1 - TK-62815');
-		expect(draft).not.toContain('trooper2');
+		expect(draft).not.toContain('nowwcc');
 
 		// Waiting for a place is not having attended, so there is no report to write either.
-		await loginAs(page, 'trooper2');
+		await loginAs(page, 'nowwcc');
 		await page.goto(`/troop_report.php?id=${eventId}`);
 		await expect(page.locator('body')).toContainText('You must have attended this event');
 	});
@@ -229,17 +231,144 @@ test.describe('troop reports', () => {
 		expect(draft).not.toContain('Wranglers');
 	});
 
-	test('are not offered to somebody who only wrangled', async ({ page }) => {
-		const eventId = await finishedEvent('Wrangler Only Troop');
-		await createRsvp(eventId, 'trooper1', { costumes: [TK] });
-		await createRsvp(eventId, 'wrangler', { role: 'wrangler' });
+	test('can be written by a garrison member who only wrangled', async ({ page }) => {
+		const eventId = await finishedEvent('Wrangler Reported Troop');
+		await createRsvp(eventId, 'trooper2', { costumes: [TD] });
+		await createRsvp(eventId, 'trooper1', { role: 'wrangler' });
 
-		await loginAs(page, 'wrangler');
+		await loginAs(page, 'trooper1');
 		await page.goto(`/event.php?id=${eventId}`);
+		await page.locator('#event_troop_report').click();
+		await fillDescription(page, 'troop_report_content', 'Written by the wrangler.');
+		await page.locator('#troop_report_submit').click();
+
+		await expect(page.locator('body')).toContainText('Written by the wrangler.');
+		expect(Number((await getTroopReport(eventId))!.created_by)).toBe(uid('trooper1'));
+	});
+
+	// trooper2 is a visiting 501st trooper and wrangler a helper with a forum account:
+	// both attended, and neither is in the Garrison Members Group.
+	for (const { user, role } of [
+		{ user: 'trooper2', role: 'trooper' },
+		{ user: 'wrangler', role: 'wrangler' },
+	] as const) {
+		test(`are refused to a ${role} who is not a garrison member`, async ({ page }) => {
+			const eventId = await finishedEvent(`Visiting ${role} Troop`);
+			await createRsvp(eventId, 'trooper1', { costumes: [TK] });
+			await createRsvp(eventId, user, role === 'trooper' ? { costumes: [TD] } : { role });
+
+			await loginAs(page, user);
+			await page.goto(`/event.php?id=${eventId}`);
+			await expect(page.locator('#event_actions')).toBeVisible();
+			await expect(page.locator('#event_troop_report')).toHaveCount(0);
+
+			await page.goto(`/troop_report.php?id=${eventId}`);
+			await expect(page.locator('body')).toContainText(
+				'Only garrison members and coordinators can write troop reports'
+			);
+			await expect(page.locator('#troop_report_form')).toHaveCount(0);
+		});
+	}
+
+	test('can be written by a coordinator who did not attend', async ({ page }) => {
+		// Nobody from the garrison went, so a coordinator is the only one who can write it.
+		// Not the event's own coordinator: any of them may, as any of them may edit it.
+		const eventId = await createEvent({
+			title: 'Coordinator Reported Troop',
+			coordinator: 'trooper1',
+			start: relativeToTestNow({ days: -2 }),
+			end: relativeToTestNow({ days: -1 }),
+		});
+		await createRsvp(eventId, 'trooper2', { costumes: [TD] });
+
+		await loginAs(page, 'gec');
+		await page.goto(`/event.php?id=${eventId}`);
+		await page.locator('#event_troop_report').click();
+		// Writing it does not put them on it.
+		const draft = await page.locator('#troop_report_content').inputValue();
+		expect(draft).toContain('trooper2');
+		expect(draft).not.toContain('gec');
+		await page.locator('#troop_report_submit').click();
+		await expect(page.locator('.post_body').first()).toContainText('Bex - trooper2 - TD-23094');
+
+		expect(Number((await getTroopReport(eventId))!.created_by)).toBe(uid('gec'));
+		const credited = await query(
+			`SELECT user_id FROM ${T('event_plugin_attendance')} WHERE event_id = ?`,
+			[eventId]
+		);
+		expect(credited.map((row) => Number(row.user_id))).toEqual([uid('trooper2')]);
+	});
+
+	test("can be written by the event's own coordinator, whatever their groups", async ({ page }) => {
+		const eventId = await createEvent({
+			title: 'Own Coordinator Troop',
+			coordinator: 'trooper2',
+			start: relativeToTestNow({ days: -2 }),
+			end: relativeToTestNow({ days: -1 }),
+		});
+
+		await loginAs(page, 'trooper2');
+		await page.goto(`/troop_report.php?id=${eventId}`);
+		await expect(page.locator('#troop_report_form')).toBeVisible();
+	});
+
+	test('are not offered to a coordinator for a draft that never went live', async ({ page }) => {
+		const eventId = await createEvent({
+			title: 'Unpublished Troop',
+			status: 'pending',
+			start: relativeToTestNow({ days: -2 }),
+			end: relativeToTestNow({ days: -1 }),
+		});
+
+		await loginAs(page, 'gec');
+		await page.goto(`/event.php?id=${eventId}`);
+		await expect(page.locator('#gec_edit')).toBeVisible();
 		await expect(page.locator('#event_troop_report')).toHaveCount(0);
 
 		await page.goto(`/troop_report.php?id=${eventId}`);
-		await expect(page.locator('body')).toContainText('as a trooper');
+		await expect(page.locator('body')).toContainText('This event has not been published');
+	});
+
+	test('cannot be posted by somebody who left the garrison with the form open', async ({
+		page,
+	}) => {
+		const eventId = await finishedEvent('Former Member Troop');
+		await createRsvp(eventId, 'trooper1', { costumes: [TK] });
+
+		await loginAs(page, 'trooper1');
+		await page.goto(`/troop_report.php?id=${eventId}`);
+		await fillDescription(page, 'troop_report_content', 'Never posted.');
+
+		const restore = await setAdditionalGroups('trooper1', []);
+		try {
+			await page.locator('#troop_report_submit').click();
+			await expect(page.locator('body')).toContainText(
+				'Only garrison members and coordinators can write troop reports'
+			);
+			expect(await getTroopReport(eventId)).toBeNull();
+		} finally {
+			await restore();
+		}
+	});
+
+	test('can be written by any attendee while no garrison group is set', async ({ page }) => {
+		// A board that has not said who its members are has nobody to tell apart, and would
+		// otherwise have no way to file a report.
+		const restore = await withSettings({ events_garrison_members_group: '' });
+		try {
+			const eventId = await finishedEvent('Groupless Troop');
+			await createRsvp(eventId, 'wrangler', { role: 'wrangler' });
+
+			await loginAs(page, 'wrangler');
+			await page.goto(`/troop_report.php?id=${eventId}`);
+			await expect(page.locator('#troop_report_form')).toBeVisible();
+
+			await loginAs(page, 'trooper1');
+			await page.goto(`/troop_report.php?id=${eventId}`);
+			await expect(page.locator('body')).toContainText('You must have attended this event');
+		} finally {
+			await restore();
+		}
 	});
 
 	test('are offered to somebody who both trooped and wrangled', async ({ page }) => {
@@ -328,7 +457,7 @@ echo events_sync_event_thread(${eventId});
 	test('refuses a second report for the same event', async ({ page }) => {
 		const eventId = await finishedEvent('Single Report Troop');
 		await createRsvp(eventId, 'trooper1', { costumes: [TK] });
-		await createRsvp(eventId, 'trooper2', { costumes: [TD] });
+		await createRsvp(eventId, 'nowwcc', { costumes: [TD] });
 
 		await loginAs(page, 'trooper1');
 		await page.goto(`/troop_report.php?id=${eventId}`);
@@ -336,7 +465,7 @@ echo events_sync_event_thread(${eventId});
 		await page.locator('#troop_report_submit').click();
 		await expect(page.locator('body')).toContainText('First report.');
 
-		await loginAs(page, 'trooper2');
+		await loginAs(page, 'nowwcc');
 		await page.goto(`/troop_report.php?id=${eventId}`);
 		await expect(page.locator('body')).toContainText('A troop report has already been posted');
 	});
