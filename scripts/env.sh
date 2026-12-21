@@ -21,7 +21,7 @@ BASE_URL="${BASE_URL:-http://localhost:${WEB_PORT}}"
 # The forum's custom theme, imported by scripts/install-theme.sh. Pinned to a commit so
 # the provisioned database snapshot is reproducible; override in .env to track a branch.
 THEME_REPO="${THEME_REPO:-https://github.com/southern-cross-garrison/mybb-custom-theme.git}"
-THEME_REF="${THEME_REF:-5f613af9efcfe800765c6afc706db3177b83394c}"
+THEME_REF="${THEME_REF:-1d1b562188e81a9d094ae58da3b8799df38f1751}"
 THEME_XML="${THEME_XML:-SCG-Responsive.xml}"
 
 # Smart Thread Link, the companion plugin the custom theme's thread listings need. The
