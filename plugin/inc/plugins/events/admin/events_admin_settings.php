@@ -139,42 +139,9 @@ function events_admin_settings_version()
     return sha1(json_encode(events_admin_stored_settings()));
 }
 
-/**
- * Every setting in the plugin's group, as the settings table holds it right now.
- *
- * $mybb->settings comes from the generated inc/settings.php, and rebuild_settings()
- * rewrites that file without invalidating opcache. On a host that caches compiled
- * files, the page a save redirects to runs the old copy, and the form showed the
- * values from before the save until opcache next checked the file.
- *
- * @return array Setting name => value
- */
-function events_admin_stored_settings()
-{
-    global $db;
-
-    $query = $db->write_query("SELECT s.name, s.value
-        FROM `" . TABLE_PREFIX . "settings` s
-        INNER JOIN `" . TABLE_PREFIX . "settinggroups` g ON g.gid = s.gid
-        WHERE g.name = 'events'
-        ORDER BY s.name");
-
-    $values = array();
-    while($row = $db->fetch_array($query))
-    {
-        $values[$row['name']] = $row['value'];
-    }
-
-    return $values;
-}
-
 function events_admin_settings()
 {
     global $mybb, $db, $page, $lang;
-
-    // Everything on this page - the form's values, the region rows and their forums -
-    // reads $mybb->settings, so it is brought up to the table first.
-    $mybb->settings = array_merge($mybb->settings, events_admin_stored_settings());
 
     // Adding and deleting a region are actions of their own on this page rather than
     // edits to the form below: each asks a question of its own first, and a deletion's
@@ -322,7 +289,7 @@ function events_admin_settings()
                 $db->update_query("settings", array("value" => $db->escape_string($value)), "name = '" . $db->escape_string($name) . "'");
             }
 
-            rebuild_settings();
+            events_rebuild_settings();
 
             // Replaced and removed logos go only once the setting no longer names them.
             foreach($stale_logos as $logo)
@@ -332,7 +299,7 @@ function events_admin_settings()
 
             // The announcements name the region and link to its listing, and the same
             // save may have pointed the region at another forum. Synced against the new
-            // settings, which is what rebuild_settings() just put in place.
+            // settings, which is what events_rebuild_settings() just put in place.
             $thread_errors = events_admin_sync_region_threads($announced, $former_forum_ids);
 
             $message = "Settings updated successfully.";

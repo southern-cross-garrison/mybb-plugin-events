@@ -702,7 +702,7 @@ function events_admin_connect_save_identity()
     {
         $db->update_query("settings", array('value' => $db->escape_string($value)), "name = '" . $db->escape_string($setting) . "'");
     }
-    rebuild_settings();
+    events_rebuild_settings();
 
     if($logo !== $old_logo)
     {

@@ -292,7 +292,7 @@ function events_admin_save_region_settings(array $regions, array $forums, array 
 
     // MyBB reads its settings from the generated inc/settings.php, not from the table,
     // so the rows alone would leave every page on the old list.
-    rebuild_settings();
+    events_rebuild_settings();
 }
 
 /**

@@ -9,6 +9,58 @@ if(!defined("IN_MYBB"))
 }
 
 /**
+ * Rebuild MyBB's settings, and see that the next request reads the new ones.
+ *
+ * rebuild_settings() rewrites inc/settings.php, which every request loads with require.
+ * Where opcache is on, PHP goes on running its cached copy of the file until it next
+ * checks the timestamp - two seconds by default, and never on hosts that turn the check
+ * off - so the page a save redirects to would show the settings as they were.
+ */
+function events_rebuild_settings()
+{
+    rebuild_settings();
+
+    if(function_exists('opcache_invalidate'))
+    {
+        // Hosts can disable the function or restrict opcache to some paths, and either way
+        // the settings are saved: the Admin CP reads them from the table regardless (see
+        // events_admin_stored_settings()), and only a front-end page is left stale.
+        @opcache_invalidate(MYBB_ROOT . "inc/settings.php", true);
+    }
+}
+
+/**
+ * Every setting in the plugin's group, as the settings table holds it right now.
+ *
+ * $mybb->settings comes from the generated inc/settings.php, and rebuild_settings()
+ * rewrites that file without invalidating opcache. On a host that caches compiled
+ * files, the page a save redirects to runs the old copy, and showed the values from
+ * before the save until opcache next checked the file. events_rebuild_settings() asks
+ * opcache to drop the file, but a host can refuse, so the Admin CP dispatcher merges
+ * these over $mybb->settings before any tab runs.
+ *
+ * @return array Setting name => value
+ */
+function events_admin_stored_settings()
+{
+    global $db;
+
+    $query = $db->write_query("SELECT s.name, s.value
+        FROM `" . TABLE_PREFIX . "settings` s
+        INNER JOIN `" . TABLE_PREFIX . "settinggroups` g ON g.gid = s.gid
+        WHERE g.name = 'events'
+        ORDER BY s.name");
+
+    $values = array();
+    while($row = $db->fetch_array($query))
+    {
+        $values[$row['name']] = $row['value'];
+    }
+
+    return $values;
+}
+
+/**
  * Read a plugin setting without tripping undefined-index notices.
  *
  * @param string $name Setting name without the events_ prefix

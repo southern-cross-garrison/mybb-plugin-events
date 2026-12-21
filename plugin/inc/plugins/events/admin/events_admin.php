@@ -16,6 +16,12 @@ require_once MYBB_ROOT . "inc/plugins/events/inc/events_form.php";
 
 $events_action = $mybb->get_input('action');
 
+// Every tab reads $mybb->settings, which comes from the generated inc/settings.php. On a
+// host with opcache, the page a save redirects to can still run the copy from before the
+// save, so the tab showed the old values (the Garrison Connect name and logo did) and a
+// second save could build on them. The plugin's own rows are read from the table instead.
+$mybb->settings = array_merge($mybb->settings, events_admin_stored_settings());
+
 // In the <head> rather than echoed into the body beside the controls it styles, because
 // one of the things it sets is the size of the description box - and sceditor builds the
 // editor at whatever size that box has resolved to by the time the page is ready. A
